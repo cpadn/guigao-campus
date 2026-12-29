@@ -1,0 +1,30 @@
+# =========================
+# 贵高校园多人协同仓库忽略清单
+# =========================
+
+# 1. 超过 GitHub 100MB 限制的大体积导出产物（发布请上传至 GitHub Releases）
+模型/campus.glb
+*.zip
+*.7z
+*.rar
+
+# 2. Blender 自动产生的备份与缓存文件
+*.blend1
+*.blend2
+*.blend@
+*.tmp
+
+# 3. 历史审批快照、实染大图与运行日志
+.management/
+实染/
+漫游实景/
+*.log
+*.mp4
+*.webm
+
+# 4. Python / Node / 系统临时文件
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+desktop.ini

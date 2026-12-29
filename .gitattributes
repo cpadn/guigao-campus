@@ -1,0 +1,31 @@
+# =========================
+# 贵高校园仓库 Git 文件属性规范
+# =========================
+
+# 源码与文档统一自动处理文本换行
+* text=auto
+
+*.py   text eol=lf
+*.js   text eol=lf
+*.mjs  text eol=lf
+*.cjs  text eol=lf
+*.css  text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.md   text eol=lf
+*.svg  text eol=lf
+
+# Windows 批处理脚本必须保留 CRLF
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+
+# 3D 模型与媒体资产强制按二进制处理（避免 diff 卡顿与损坏）
+*.blend binary
+*.glb   binary
+*.gltf  binary
+*.bin   binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.webp  binary
+*.ico   binary

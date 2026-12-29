@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10171e">
+<title>贵港市高级中学 · 校园漫游</title>
+<link rel="icon" href="app/gate.svg">
+<link rel="stylesheet" href="app/tour.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="scene" tabindex="0" aria-label="贵高校园三维漫游，点击锁定鼠标，按 Esc 释放"></canvas>
+<section id="titleScreen" aria-label="贵高校园开始菜单">
+  <div class="menuBg" aria-hidden="true"></div>
+  <div class="menuScrim" aria-hidden="true"></div>
+  <div class="menuShell">
+    <header class="menuBrand">
+      <div class="brandEn"><span>GUIGAO</span> <em>ONLINE</em></div>
+      <div class="brandCn">网上贵高 · 贵港市高级中学</div>
+    </header>
+
+    <nav class="menuPrimary" aria-label="主菜单">
+      <div class="menuGroup">
+        <button class="menuItem locked" type="button" data-locked="多人联机暂未开放，当前版本仅开通「单人漫游」功能">
+          <span class="itemLabel">多人联机</span>
+          <span class="itemTag muted">暂未开放 · 联机规划中</span>
+        </button>
+        <div class="menuSubNote">单人与多人数据不互通</div>
+      </div>
+
+      <button id="startSolo" class="menuItem active" type="button">
+        <span class="itemLabel">单人漫游</span>
+        <span class="itemTag highlight">已开通 · 离线自由探索</span>
+      </button>
+
+      <button id="openWardrobe" class="menuItem active" type="button">
+        <span class="itemLabel">我的角色</span>
+        <span class="itemTag wardrobeTag">已开通 · 3套造型换装</span>
+      </button>
+
+      <button id="openAlbumMenu" class="menuItem active" type="button">
+        <span class="itemLabel">校园相册</span>
+        <span class="itemTag wardrobeTag">已开通 · 记录贵高时光 <b id="menuAlbumCount" class="inlineCount" hidden></b></span>
+      </button>
+
+      <button class="menuItem locked" type="button" data-locked="「设置」面板暂未开放，进入单人漫游后可按 ? 查看键位或按 T 调整时间">
+        <span class="itemLabel">设置</span>
+        <span class="itemTag subtle">敬请期待</span>
+      </button>
+    </nav>
+
+    <div id="readyPill" class="readyPill loading" role="status" aria-live="polite">
+      <span class="readyIcon" aria-hidden="true"></span>
+      <span id="readyText">正在载入校园资源 4%</span>
+      <div class="readyTrack"><div id="readyBar" style="width:4%"></div></div>
+    </div>
+
+    <nav class="menuSecondary" aria-label="次级功能">
+      <button type="button" data-locked="好友系统暂未开放，当前仅开通单人漫游">好友</button>
+      <button type="button" data-locked="账号系统暂未开放，当前为本机离线单人漫游">账号详情</button>
+      <button type="button" data-locked="贵港市高级中学新校区三维数字化校园 · 独立离线漫游版">制作名单</button>
+      <button type="button" class="verPill" data-locked="版本：2026.12 宿舍与双苑精修版 · 当前仅开通单人漫游"><i></i>版本信息</button>
+      <button type="button" data-locked="暂无公告活动，点击「单人漫游」即可探索全校">公告活动</button>
+      <button type="button" class="boldLink" data-locked="当前已运行在本机独立离线版本中，双击「启动漫游.cmd」即可随时打开">安装桌面应用</button>
+    </nav>
+
+    <noscript><p class="noJsWarn">请启用 JavaScript，然后通过「启动漫游.cmd」进入校园。</p></noscript>
+  </div>
+
+  <div id="menuToast" role="status" aria-live="polite"></div>
+  <div id="menuEnterHint" class="menuEnterHint" hidden>按 <kbd>Enter</kbd> 或点击「单人漫游」进入校园</div>
+</section>
+
+<!-- 3D 角色换装展示台（主菜单「我的角色」与游戏内按 U 通用） -->
+<section id="wardrobeScreen" hidden aria-label="我的角色与换装">
+  <div class="wardrobeStage">
+    <canvas id="wardrobeCanvas" aria-label="角色三维换装实时预览，支持拖动旋转"></canvas>
+    <div id="wardrobeLoading" class="wardrobeLoading" hidden>
+      <span class="readyIcon"></span><span>正在加载高精度角色模型…</span>
+    </div>
+    <div class="wardrobeTopBar">
+      <button id="wardrobeBack" class="wardrobeGhostBtn" type="button"><span data-icon="back"></span><span id="wardrobeBackText">返回主菜单</span></button>
+      <div class="wardrobeViewBtns">
+        <button id="wardrobeCamFull" class="wardrobeChip active" type="button">全身</button>
+        <button id="wardrobeCamClose" class="wardrobeChip" type="button">半身特写</button>
+        <button id="wardrobeCamReset" class="wardrobeChip" type="button">重置角度</button>
+      </div>
+    </div>
+    <div class="wardrobeStageHint">按住拖动可 360° 旋转查看角色细节</div>
+  </div>
+  <aside class="wardrobePanel">
+    <header class="wardrobeHead">
+      <div class="wardrobeEyebrow">MY CHARACTER · 角色衣橱</div>
+      <h2>我的角色</h2>
+      <p>已接入三套写实少年造型，选择后立即同步至校园单人漫游与滑板姿态。</p>
+    </header>
+    <div id="wardrobeCards" class="wardrobeCards" role="radiogroup" aria-label="选择角色造型"></div>
+    <div class="wardrobeFoot">
+      <button id="wardrobeApply" class="wardrobePrimaryBtn" type="button">穿上并进入单人漫游</button>
+      <button id="wardrobeClose" class="wardrobeSecondaryBtn" type="button">保存当前穿搭并返回</button>
+    </div>
+  </aside>
+</section>
+<main id="hud" hidden>
+  <!-- 顶部中央极简开放世界方位罗盘条 -->
+  <div id="compassWrap" aria-hidden="true">
+    <canvas id="compassCanvas" width="480" height="56"></canvas>
+    <div class="compassNeedle"></div>
+  </div>
+
+  <!-- 左上角人称与载具快捷切换 -->
+  <nav class="modes topLeft" aria-label="视角与载具">
+    <button id="person" title="切换人称：1 第一人称 / 2 第二人称 / 3 第三人称 (V 循环)"><span data-icon="person"></span><span id="personText">第三人称</span><kbd>1-3</kbd></button>
+    <button id="skateBtn" title="召唤 / 收起街头滑板：高速滑行 · C 漂移 · E 抬头 · 空格 豚跳 (B)"><span data-icon="skate"></span><span id="skateText">滑板</span><kbd>B</kbd></button>
+    <button id="fly" title="单人飞行 / 落地，严格遵守模型碰撞 (F)"><span data-icon="fly"></span><span id="flyText">飞行</span><kbd>F</kbd></button>
+  </nav>
+
+  <!-- 右上角拍照、相册与环境快捷栏 -->
+  <div class="topRight">
+    <nav class="tools" aria-label="环境和设置">
+      <button id="photoBtn" title="进入拍照模式：自由构图 · 滤镜 · 快门留念 (P)"><span data-icon="camera"></span><span>拍照</span><kbd>P</kbd></button>
+      <button id="albumBtn" title="打开校园相册：查看与保存照片 (K)"><span data-icon="album"></span><span>相册</span><i id="albumCount" class="badgeCount" hidden></i><kbd>K</kbd></button>
+      <button id="wardrobeBtn" title="角色换装：切换三套写实人物造型 (U)"><span data-icon="wardrobe"></span><span>换装</span><kbd>U</kbd></button>
+      <button id="wheelBtn" title="打开功能轮盘 (Tab)"><span data-icon="wheel"></span><span>轮盘</span><kbd>Tab</kbd></button>
+      <button id="packBtn" title="道具轮盘 (按住 Q)" aria-label="道具"><span data-icon="pack"></span><span>道具</span><kbd>Q</kbd></button>
+      <button id="weather" title="切换天气：晴朗 / 细雨 / 大雪 (N)" aria-pressed="false"><span data-icon="sun"></span><span id="weatherText">晴朗</span><kbd>N</kbd></button>
+      <button id="clock" title="调整校园时间 (T)" aria-haspopup="dialog"><span data-icon="clock"></span><strong id="clockText">10:30</strong><kbd>T</kbd></button>
+      <button id="help" title="操作说明 (?)" aria-label="操作说明"><span data-icon="help"></span></button>
+      <button id="fullscreen" title="全屏 (G)" aria-label="全屏"><span data-icon="expand"></span></button>
+    </nav>
+  </div>
+
+  <!-- 左下角高清 3A 开放世界战术雷达 + 三段式状态微仪表 -->
+  <div id="radarWrap">
+    <div class="radarCard">
+      <button id="guide" title="打开校园大地图 (M)，按 Z 缩放雷达">
+        <canvas id="mini" width="640" height="384" aria-label="实时战术雷达"></canvas>
+        <span class="radarKeys"><kbd>M</kbd>大地图<i class="sep"></i><kbd>Z</kbd>缩放</span>
+      </button>
+      <div class="gta-bars" aria-label="角色状态">
+        <div class="gta-meta">
+          <span id="stanceBadge">站立</span>
+          <span id="headingBadge">北 000°</span>
+          <span id="floorBadge">0.0m</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 右下角 GTA 电影感区域地名浮现 -->
+  <div class="identity">
+    <div class="areaText">
+      <div id="area" aria-live="polite">南门广场</div>
+      <div id="areaSub" class="school">贵港市高级中学</div>
+    </div>
+    <img src="app/gate.svg" width="44" alt="">
+  </div>
+
+  <!-- 中央准星与交互提示 -->
+  <div id="aim"></div>
+  <aside id="diy" hidden aria-label="雪人造型">
+    <header><strong>雪人造型</strong><button id="foldDIY" title="收起造型面板 (J)" aria-label="收起造型面板"><span data-icon="close"></span></button></header>
+    <div id="parts"></div>
+    <footer><button id="undoMan">撤销</button><button id="clearMen">清空</button><button id="placeMan">放置 <kbd>R</kbd></button></footer>
+    <button id="finishDIY">完成造型 · 返回瞄准</button>
+  </aside>
+  <div id="dock">
+  <div id="actionPrompt" hidden aria-live="polite"><kbd>空格</kbd><span id="actionPromptText">翻越</span></div>
+  <div class="hints" id="hints">
+    <span><i data-icon="mouse"></i>点击环视</span>
+    <span><kbd>WASD</kbd>移动</span>
+    <span><kbd>1/2/3</kbd>人称</span>
+    <span><kbd>Q</kbd>按住选道具</span>
+    <span><kbd>N</kbd>大雪</span>
+    <span><kbd>?</kbd>帮助</span>
+  </div>
+  <div id="gear" hidden>
+    <strong id="gearName"></strong><span id="gearUse"></span>
+    <button id="styleBtn"><kbd>J</kbd>造型</button>
+    <span><kbd>Q</kbd>切换</span><span><kbd>0</kbd>收起</span>
+  </div>
+  <div id="skateHud" hidden aria-live="polite">
+    <div class="skateSpeedWrap"><span id="skateSpeedVal">0</span><small>km/h</small></div>
+    <span id="skateTrick" class="skateTrick" hidden></span>
+    <div class="skateKeys">
+      <span><kbd>W/S</kbd>加速刹车</span>
+      <span><kbd>Shift</kbd>极速</span>
+      <span><kbd>C</kbd>漂移</span>
+      <span><kbd>E</kbd>抬头</span>
+      <span><kbd>空格</kbd>豚跳</span>
+      <span><kbd>B</kbd>下板</span>
+    </div>
+  </div>
+  <div id="flight" hidden></div>
+  </div>
+  <div id="tip" role="status"></div>
+
+  <!-- 径向功能轮盘 -->
+  <div id="wheel" hidden role="menu" aria-label="功能轮盘">
+    <div class="wheelPanel">
+      <svg id="wheelSvg" viewBox="-200 -200 400 400" aria-hidden="true"></svg>
+      <div class="wheelSlots" id="wheelSlots"></div>
+      <div class="wheelCore">
+        <div id="wheelIcon"></div>
+        <div id="wheelKind"></div>
+        <div id="wheelTitle">功能轮盘</div>
+        <div id="wheelSub">移动选择 · 松开 Tab 确认</div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<dialog id="clockPanel" aria-labelledby="clockTitle">
+  <header><h2 id="clockTitle">校园时钟</h2><span id="period"></span><button data-close aria-label="关闭时钟"><span data-icon="close"></span></button></header>
+  <div class="dial">
+    <button id="backHour" aria-label="后退一小时">−1h</button>
+    <select id="hours" aria-label="时"></select><b>:</b><select id="minutes" aria-label="分"></select>
+    <button id="nextHour" aria-label="前进一小时">+1h</button>
+  </div>
+  <input id="dayline" type="range" min="0" max="1439" aria-label="全天时间">
+  <div class="presets">
+    <button data-minute="375">黎明<small>06:15</small></button>
+    <button data-minute="540">上午<small>09:00</small></button>
+    <button data-minute="720">正午<small>12:00</small></button>
+    <button data-minute="1090">晚霞<small>18:10</small></button>
+    <button data-minute="1260">夜景<small>21:00</small></button>
+    <button data-minute="0">零点<small>00:00</small></button>
+  </div>
+  <div class="rates" aria-label="校园时间流速">
+    <button data-rate="0">暂停</button><button data-rate="1">1×</button><button data-rate="60">60×</button>
+    <button data-rate="360">360×</button><button data-rate="1800">1800×</button>
+  </div>
+</dialog>
+
+<!-- 拍照模式专属取景器与参数面板 -->
+<section id="photoMode" hidden aria-label="校园拍照模式">
+  <div id="photoVignetteOverlay" aria-hidden="true"></div>
+  <div id="photoChrome">
+  <div id="photoGridOverlay" aria-hidden="true">
+    <i class="gLine h1"></i><i class="gLine h2"></i>
+    <i class="gLine v1"></i><i class="gLine v2"></i>
+    <span class="vfCorner tl"></span><span class="vfCorner tr"></span>
+    <span class="vfCorner bl"></span><span class="vfCorner br"></span>
+  </div>
+  <div id="photoFlash" aria-hidden="true"></div>
+
+  <header class="photoTopBar">
+    <button id="photoExitBtn" class="photoPillBtn" type="button" title="退出拍照 (Esc)" aria-label="退出拍照"><span data-icon="back"></span><span>退出拍照</span><kbd>Esc</kbd></button>
+    <div class="photoBadge"><span class="recDot"></span><span>拍照模式 · </span><strong id="photoLocLabel">南门广场</strong></div>
+    <button id="photoImmerse" class="photoPillBtn" type="button" title="沉浸模式 (H)"><span data-icon="expand"></span>沉浸<kbd>H</kbd></button>
+    <button id="photoWeather" class="photoPillBtn" type="button" title="晴雪切换 (N)"><span data-icon="sun"></span><span id="photoSky">晴朗</span><kbd>N</kbd></button>
+    <button id="photoLightBtn" class="photoPillBtn" type="button" title="调整校园时间 (T)"><span data-icon="clock"></span><strong id="photoTime"></strong></button>
+    <button id="photoOpenAlbumBtn" class="photoPillBtn" type="button" title="校园相册 (K)" aria-label="校园相册"><span data-icon="album"></span><span>相册</span><i id="photoAlbumCount" class="badgeCount" hidden></i><kbd>K</kbd></button>
+    <button id="photoSettings" class="photoPillBtn" type="button" aria-expanded="false" aria-controls="cameraSettings">参数<span data-icon="arrow"></span></button>
+  </header>
+
+  <aside id="cameraSettings" class="photoPanel" aria-label="相机参数设置">
+    <div class="photoToggleRow photoTabs">
+      <button id="photoTab" class="photoChip active" aria-pressed="true" aria-controls="photoTools"><span data-icon="camera"></span>拍照</button>
+      <button id="cinemaTab" class="photoChip" aria-pressed="false" aria-controls="cinemaTools"><span data-icon="video"></span>运镜</button>
+    </div>
+    <div id="photoTools" class="cameraTools">
+    <div class="photoGroup">
+      <div class="photoGroupHead"><span>胶片滤镜</span><button id="photoResetBtn" class="photoMiniBtn" type="button" title="重置镜头与滤镜"><span data-icon="reset"></span>重置</button></div>
+      <div id="photoFilters" class="photoFilterGrid"></div>
+    </div>
+    <div class="photoGroup">
+      <label class="photoSlider">
+        <span>焦距视野 (FOV)</span><em id="photoFovVal">48°</em>
+        <input id="photoFov" type="range" min="24" max="85" value="48">
+      </label>
+      <label class="photoSlider">
+        <span>画面倾斜</span><em id="photoRollVal">0°</em>
+        <input id="photoRoll" type="range" min="-25" max="25" value="0">
+      </label>
+      <label class="photoSlider">
+        <span>曝光微调</span><em id="photoExposureVal">+0%</em>
+        <input id="photoExposure" type="range" min="-35" max="35" value="0">
+      </label>
+      <label class="photoSlider">
+        <span>镜头暗角</span><em id="photoVignetteVal">22%</em>
+        <input id="photoVignette" type="range" min="0" max="80" value="22">
+      </label>
+    </div>
+    <div class="photoToggleRow">
+      <button id="photoGridBtn" class="photoChip active" type="button"><span data-icon="grid"></span>构图网格</button>
+      <button id="photoStampBtn" class="photoChip active" type="button">贵高水印</button>
+      <button id="photoHideCharBtn" class="photoChip" type="button">隐藏人物</button>
+    </div>
+    </div>
+    <div id="cinemaTools" class="cameraTools" hidden>
+      <div class="photoGroup">
+        <div class="photoGroupHead"><span id="pathTitle">当前机位</span><button class="photoMiniBtn" id="clearPath" hidden>清空</button></div>
+        <div id="pathList"></div>
+        <button class="photoChip" id="addPoint">＋ 添加路径点 <kbd>M</kbd></button>
+      </div>
+      <div class="photoGroup">
+        <label class="photoGroupHead">自动变焦<input type="checkbox" id="autoZoom" checked></label>
+        <div id="zoomRange" class="photoToggleRow">
+          <label class="photoSlider">起始<em>65°</em><input type="range" id="zoomFrom" min="24" max="85" value="65"></label>
+          <label class="photoSlider">结束<em>35°</em><input type="range" id="zoomTo" min="24" max="85" value="35"></label>
+        </div>
+        <small id="zoomHint">覆盖各点视野</small>
+      </div>
+      <label class="photoSlider">时长<em>8 秒</em><input id="filmDuration" type="range" min="3" max="60" value="8"></label>
+      <div class="filmOptions">
+        <select id="filmEase" aria-label="缓动方式"><option value="smooth">电影缓入缓出</option><option value="linear">匀速</option></select>
+        <select id="filmFps" aria-label="目标帧率"><option value="30">30 fps</option><option value="60">60 fps</option></select>
+      </div>
+      <button class="photoChip" id="previewFilm" title="移动鼠标或按 Esc 停止">预览运镜</button>
+      <button class="photoPillBtn highlight" id="recordFilm" title="本地录制，按 Esc 取消"><span data-icon="video"></span>渲染并导出视频</button>
+      <small id="filmError" role="alert" hidden></small>
+    </div>
+  </aside>
+
+  <div class="photoBottomDock">
+    <div class="photoMoveHints">
+      <span><i data-icon="mouse"></i>拖动旋转</span>
+      <span><kbd>WASD</kbd><kbd>Q/E</kbd>自由移镜</span>
+      <span><kbd>滚轮</kbd>变焦</span>
+    </div>
+    <button id="photoShutterBtn" class="shutterBtn" type="button" title="拍摄并保存至校园相册 (Space)" aria-label="拍摄照片">
+      <span></span>
+    </button>
+    <div class="photoMoveHints"><span><kbd>空格</kbd>快门拍摄</span><span><kbd>T</kbd>调整时间</span></div>
+  </div>
+
+  <button id="photoShotToast" class="shotToast" type="button" hidden>
+    <img alt="刚刚拍摄的照片缩略图">
+    <div>
+      <strong>已保存至校园相册</strong>
+      <span class="shotToastSub">点击查看相册</span>
+    </div>
+  </button>
+  </div>
+  <button id="photoRestore" class="photoPillBtn" hidden><kbd>H</kbd> 恢复取景器</button>
+  <button id="stopFilm" class="photoPillBtn" hidden>停止 <kbd>Esc</kbd></button>
+</section>
+
+<dialog id="filmResult" aria-label="运镜回放">
+  <video controls playsinline muted></video>
+  <footer>
+    <strong id="filmInfo"></strong>
+    <a id="saveFilm" download>再次下载</a>
+    <button id="closeFilm" class="photoChip">返回编辑</button>
+  </footer>
+</dialog>
+
+<!-- 校园相册全屏浏览面板 -->
+<section id="albumScreen" hidden aria-label="贵高校园相册">
+  <header class="albumHeader">
+    <div class="albumHeaderLeft">
+      <button id="albumBackBtn" class="wardrobeGhostBtn" type="button"><span data-icon="back"></span><span id="albumBackText">返回校园</span></button>
+      <div>
+        <h2>校园相册</h2>
+        <p id="albumSummary">共 0 张贵高记忆</p>
+      </div>
+    </div>
+    <div class="albumHeaderRight">
+      <div class="wardrobeViewBtns">
+        <button id="albumTabAll" class="wardrobeChip active" type="button">全部照片</button>
+        <button id="albumTabFav" class="wardrobeChip" type="button">仅看收藏</button>
+      </div>
+      <button id="albumStartPhoto" class="albumPrimaryBtn" type="button"><span data-icon="camera"></span><span>去拍照</span></button>
+    </div>
+  </header>
+
+  <div class="albumBody">
+    <div id="albumEmpty" class="albumEmpty" hidden>
+      <span data-icon="camera"></span>
+      <h3>定格贵高的美好生活</h3>
+      <p>还没有定格任何校园瞬间，快去拍照模式记录贵高的美好生活吧！</p>
+      <button id="albumEmptyPhotoBtn" class="albumPrimaryBtn" type="button"><span data-icon="camera"></span><span>立即开启拍照模式</span></button>
+    </div>
+    <div id="albumGrid" class="albumGrid"></div>
+  </div>
+
+  <!-- 大图灯箱查看器 -->
+  <div id="photoLightbox" class="photoLightbox" hidden role="dialog" aria-modal="true" aria-label="查看照片大图">
+    <button id="lightboxClose" class="lightboxNav close" type="button" aria-label="关闭大图"><span data-icon="close"></span></button>
+    <button id="lightboxPrev" class="lightboxNav prev" type="button" aria-label="上一张"><span data-icon="back"></span></button>
+    <figure class="lightboxStage">
+      <img id="lightboxImg" alt="校园照片大图">
+      <figcaption class="lightboxBar">
+        <div class="lightboxInfo">
+          <strong id="lightboxLoc">南门广场</strong>
+          <span id="lightboxMeta"></span>
+          <input id="lightboxCaption" type="text" maxlength="80" placeholder="写一句此刻的心情或备忘，回车保存…">
+        </div>
+        <div class="lightboxActions">
+          <button id="lightboxFavBtn" class="photoPillBtn" type="button"><span data-icon="star"></span><span>收藏</span></button>
+          <button id="lightboxDownload" class="photoPillBtn highlight" type="button"><span data-icon="download"></span><span>下载原图</span></button>
+          <button id="lightboxDelete" class="photoPillBtn danger" type="button"><span data-icon="trash"></span><span>删除</span></button>
+        </div>
+      </figcaption>
+    </figure>
+    <button id="lightboxNext" class="lightboxNav next" type="button" aria-label="下一张"><span data-icon="arrow"></span></button>
+  </div>
+</section>
+
+<dialog id="atlas" aria-labelledby="atlasTitle">
+  <section class="directory">
+    <header><h2 id="atlasTitle">校园导览</h2><button data-close aria-label="关闭导览"><span data-icon="close"></span></button></header>
+    <div class="panoramas">
+      <button id="panorama"><span data-icon="fly"></span>全校鸟瞰</button>
+      <button id="twilight"><span data-icon="sunset"></span>U07 晚霞</button>
+      <button id="dorm202Btn"><span data-icon="gate"></span>202 样板间</button>
+      <button id="districtBtn"><span data-icon="globe"></span>周边三公里</button>
+    </div>
+    <label id="search"><span data-icon="search"></span><input type="search" placeholder="搜索楼名、球场或庭院" aria-label="搜索传送地点"></label>
+    <div id="filters"></div>
+    <div id="stops"></div>
+  </section>
+  <section id="mapPanel">
+    <canvas id="plan" aria-label="贵高总平图，可点击标记传送"></canvas>
+    <div class="legend"><b></b>当前位置<span>选择图中地标即可传送</span></div>
+    <button data-close aria-label="返回校园" title="返回校园 (Esc)"><span data-icon="close"></span></button>
+  </section>
+</dialog>
+
+<dialog id="instructions" aria-labelledby="helpTitle">
+  <header><h2 id="helpTitle">漫游操作指南</h2><button data-close aria-label="关闭操作说明"><span data-icon="close"></span></button></header>
+  <dl>
+    <dt>点击画面 / Esc</dt><dd>单击画面收起造型并锁定鼠标，Esc 释放。未锁定时左右键均可拖动环视，用 R 或 E 操作道具。锁定后也可用左键操作。</dd>
+    <dt>Q / 0</dt><dd>步行时按住 Q，指向道具后松开确认，回到中心取消。也可点右上「道具」或从 Tab 轮盘进入。0 收起道具。</dd>
+    <dt>T / N</dt><dd>调整校园时间与流速 / 切换晴雪。龙湖结冰后可上冰，融冰时自动回岸。</dd>
+    <dt>4 至 7</dt><dd>选择鞭炮、喷泉、礼花或彩蝶。对准虚影按左键或 R 放置，走近后按 E 或再次点击点火，及时后退。</dd>
+    <dt>8 / 9 / 0</dt><dd>选择仙女棒或加特林，按住左键或 E 燃放。0 收回道具。</dd>
+    <dt>X / Y</dt><dd>按 N 开雪。X 选雪球，按住左键或 E 蓄力，松手抛出。Y 选雪人，J 开关造型面板，点「完成造型 · 返回瞄准」继续环视，左键或 R 放置。转晴后雪人随积雪融化。</dd>
+    <dt>W A S D</dt><dd>前进、左移、后退、右移</dd>
+    <dt>Shift</dt><dd>无限全速冲刺（无能量条限制；飞行中大幅加速）</dd>
+    <dt>Alt / CapsLock</dt><dd>切换沉稳漫步与常态慢跑</dd>
+    <dt>C / Ctrl</dt><dd>切换下蹲潜行（飞行中按住下降）</dd>
+    <dt>空格 (Space)</dt><dd>跳跃 / 翻越障碍与高台攀爬（飞行中按住上升，滑板中豚跳 Ollie）</dd>
+    <dt>1 / 2 / 3 / V</dt><dd>精准切换三个人称视角（1 第一人称 · 2 第二人称正面 · 3 第三人称追尾 · V 循环，全视角严格防穿墙；滚轮调节距离）</dd>
+    <dt>F / Q E</dt><dd>单人飞行开关（仅由 F 触发，严格遵守全校模型碰撞不穿模；Space/E 上升、Q/C 下降，再按 F 安全降落）</dd>
+    <dt>P / K</dt><dd>进入拍照模式（自由构图、6 款滤镜、焦距倾斜暗角、贵高水印与快门留念）/ 打开校园相册（浏览、写配文、收藏、下载与管理照片）</dd>
+    <dt>Tab</dt><dd>按住打开功能轮盘，移动选择，松开执行。</dd>
+    <dt>Z</dt><dd>放大或缩回左下角战术雷达小地图</dd>
+    <dt>B</dt><dd>召唤 / 收起街头滑板（W/S 加速刹车、A/D 压弯、Shift 极速冲刺、C/Ctrl 甩尾漂移、E/Q 抬头 Manual、空格 豚跳 Ollie + 空中转体）</dd>
+    <dt>U</dt><dd>打开「我的角色」3D 换装台，随时切换蓝白校服外套 / 日常休闲 / 橙红夏装三套造型</dd>
+    <dt>M</dt><dd>打开校园大地图传送</dd>
+    <dt>H / G / ? / [ ]</dt><dd>快速隐藏界面 / 全屏 / 操作说明 / 校样机位</dd>
+  </dl>
+  <button class="resume" data-close>继续漫游</button>
+</dialog>
+
+<script>
+if (location.protocol==='file:') {
+  const pill=document.querySelector('#readyPill');
+  pill.classList.remove('loading');pill.classList.add('error');
+  document.querySelector('#readyText').textContent='请双击同目录的「启动漫游.cmd」打开校园';
+} else {
+  import('./app/tour.js');
+}
+</script>
+</body>
+</html>

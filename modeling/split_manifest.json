@@ -1,0 +1,378 @@
+{
+  "source_blend": "D:\\贵高\\2026-12-27_贵高校园合并最新版\\03_最终输出\\贵高校园\\模型\\campus.blend",
+  "source_stats": {
+    "total_objects": 11665,
+    "mesh_objects": 11162,
+    "total_verts": 45615907,
+    "total_polys": 25535430
+  },
+  "textures": {
+    "四德园门牌 201–616": "四德园门牌_201_616.png",
+    "荷花圆坪彩绘": "荷花圆坪彩绘.png"
+  },
+  "modules": [
+    {
+      "file": "01_terrain_roads.blend",
+      "mod_collection": "MOD_01_地形道路",
+      "source_collections": [
+        "01 地形 · 交通骨架",
+        "10A 东苑高坡 · 蜿蜒砖路及路缘",
+        "11 石刻 · 地库与南门灯具"
+      ],
+      "size_mb": 5.26,
+      "total_objects": 293,
+      "mesh_objects": 293,
+      "total_verts": 1022023,
+      "total_polys": 567179
+    },
+    {
+      "file": "01b_east_gate.blend",
+      "mod_collection": "MOD_01b_东门岗亭",
+      "source_collections": [
+        "19 东门 · 岗亭和通道"
+      ],
+      "size_mb": 0.27,
+      "total_objects": 2,
+      "mesh_objects": 2,
+      "total_verts": 5328,
+      "total_polys": 3496
+    },
+    {
+      "file": "02a_south_gate.blend",
+      "mod_collection": "MOD_02a_南门",
+      "source_collections": [
+        "02 南门 · 四塔三跨"
+      ],
+      "size_mb": 1.56,
+      "total_objects": 77,
+      "mesh_objects": 77,
+      "total_verts": 175980,
+      "total_polys": 113917
+    },
+    {
+      "file": "02b_central_axis.blend",
+      "mod_collection": "MOD_02b_中轴礼仪景观",
+      "source_collections": [
+        "03 中轴 · 铺装与礼仪景观"
+      ],
+      "size_mb": 3.09,
+      "total_objects": 200,
+      "mesh_objects": 200,
+      "total_verts": 925274,
+      "total_polys": 523691
+    },
+    {
+      "file": "02c_huide_building.blend",
+      "mod_collection": "MOD_02c_汇德楼",
+      "source_collections": [
+        "04 汇德楼 · 三层裙房和外廊",
+        "05 汇德楼 · 四至十三层与双翼",
+        "06 汇德楼 · 双排圆柱门廊",
+        "04 汇德楼 · 西翼首层小卖部",
+        "08A 汇德楼北 · 半圆观景廊"
+      ],
+      "size_mb": 3.95,
+      "total_objects": 573,
+      "mesh_objects": 573,
+      "total_verts": 881366,
+      "total_polys": 495992
+    },
+    {
+      "file": "03a_longhu_bridge_walkways.blend",
+      "mod_collection": "MOD_03a_龙湖桥步道与水岸",
+      "source_collections": [
+        "07 龙湖 · 双主梁桥及北支路",
+        "08 龙湖 · 临水步道与错缝红砖",
+        "08B 龙湖西岸 · 孤树亲水挑台",
+        "09 龙湖 · 垂柳与坡岸种植",
+        "10B 沿湖草坡 · 红白立体标语"
+      ],
+      "size_mb": 6.25,
+      "total_objects": 544,
+      "mesh_objects": 544,
+      "total_verts": 1395872,
+      "total_polys": 756146
+    },
+    {
+      "file": "03b_dajiang_pavilion.blend",
+      "mod_collection": "MOD_03b_大将亭",
+      "source_collections": [
+        "09B 龙湖西南 · 大将亭"
+      ],
+      "size_mb": 0.68,
+      "total_objects": 18,
+      "mesh_objects": 18,
+      "total_verts": 31505,
+      "total_polys": 18457
+    },
+    {
+      "file": "03c_lotus_pavilion.blend",
+      "mod_collection": "MOD_03c_荷花亭",
+      "source_collections": [
+        "10 东苑交界高坡 · 荷花亭"
+      ],
+      "size_mb": 0.46,
+      "total_objects": 36,
+      "mesh_objects": 36,
+      "total_verts": 24114,
+      "total_polys": 15865
+    },
+    {
+      "file": "04a_qide_building.blend",
+      "mod_collection": "MOD_04a_教学西一启德楼",
+      "source_collections": [
+        "12 教学 · 教学西一启德楼"
+      ],
+      "size_mb": 4.79,
+      "total_objects": 699,
+      "mesh_objects": 699,
+      "total_verts": 3668718,
+      "total_polys": 2266640
+    },
+    {
+      "file": "04b_mingde_building.blend",
+      "mod_collection": "MOD_04b_教学西二明德楼",
+      "source_collections": [
+        "12 教学 · 教学西二明德楼"
+      ],
+      "size_mb": 5.24,
+      "total_objects": 756,
+      "mesh_objects": 756,
+      "total_verts": 3737826,
+      "total_polys": 2318953
+    },
+    {
+      "file": "04c_lide_building.blend",
+      "mod_collection": "MOD_04c_教学东立德楼",
+      "source_collections": [
+        "12 教学 · 教学东立德楼"
+      ],
+      "size_mb": 5.97,
+      "total_objects": 921,
+      "mesh_objects": 921,
+      "total_verts": 3844426,
+      "total_polys": 2397498
+    },
+    {
+      "file": "04d_hongde_hall.blend",
+      "mod_collection": "MOD_04d_弘德楼报告厅",
+      "source_collections": [
+        "13 弘德楼 · 报告厅"
+      ],
+      "size_mb": 1.36,
+      "total_objects": 246,
+      "mesh_objects": 246,
+      "total_verts": 139188,
+      "total_polys": 92507
+    },
+    {
+      "file": "05a_gymnasium.blend",
+      "mod_collection": "MOD_05a_体育馆",
+      "source_collections": [
+        "15 体育馆 · 南北馆与主席台"
+      ],
+      "size_mb": 1.72,
+      "total_objects": 292,
+      "mesh_objects": 292,
+      "total_verts": 433828,
+      "total_polys": 237239
+    },
+    {
+      "file": "05b_track_field.blend",
+      "mod_collection": "MOD_05b_田径场与看台",
+      "source_collections": [
+        "14 田径场 · 跑道、足球场与环看台",
+        "16 TY01 · 北坪看台"
+      ],
+      "size_mb": 3.22,
+      "total_objects": 22,
+      "mesh_objects": 22,
+      "total_verts": 233616,
+      "total_polys": 104770
+    },
+    {
+      "file": "05c_courts_misc.blend",
+      "mod_collection": "MOD_05c_各类球场与通信塔",
+      "source_collections": [
+        "16 TY05 · 西南路口",
+        "16 运动区 · 通信塔",
+        "16 篮球场十片",
+        "16 露天球场",
+        "16 跑道东球场",
+        "16 湖东北球场 · 湖东北排球场",
+        "16 宿舍南球场",
+        "16 东南球场 · 南苑食堂南侧球场"
+      ],
+      "size_mb": 1.02,
+      "total_objects": 132,
+      "mesh_objects": 132,
+      "total_verts": 281926,
+      "total_polys": 146544
+    },
+    {
+      "file": "06_nanyuan_canteen.blend",
+      "mod_collection": "MOD_06_南苑食堂",
+      "source_collections": [
+        "17 南苑食堂 · 西窗北栅与双重檐"
+      ],
+      "size_mb": 2.64,
+      "total_objects": 473,
+      "mesh_objects": 473,
+      "total_verts": 677973,
+      "total_polys": 433265
+    },
+    {
+      "file": "07_dongyuan_canteen.blend",
+      "mod_collection": "MOD_07_东苑食堂",
+      "source_collections": [
+        "17 东苑食堂 · 双屋面、东西廊与室外南梯"
+      ],
+      "size_mb": 2.26,
+      "total_objects": 281,
+      "mesh_objects": 281,
+      "total_verts": 451748,
+      "total_polys": 305269
+    },
+    {
+      "file": "08a_beiyuan_canteen.blend",
+      "mod_collection": "MOD_08a_北苑食堂",
+      "source_collections": [
+        "17 北苑食堂 · 西梯与双层方厅"
+      ],
+      "size_mb": 1.4,
+      "total_objects": 65,
+      "mesh_objects": 65,
+      "total_verts": 192576,
+      "total_polys": 129867
+    },
+    {
+      "file": "08b_training_building.blend",
+      "mod_collection": "MOD_08b_培训楼",
+      "source_collections": [
+        "17 培训楼 · 双翼研修教室与五层角塔"
+      ],
+      "size_mb": 1.9,
+      "total_objects": 208,
+      "mesh_objects": 208,
+      "total_verts": 510118,
+      "total_polys": 357070
+    },
+    {
+      "file": "08c_staff_apartments.blend",
+      "mod_collection": "MOD_08c_周转房",
+      "source_collections": [
+        "20 周转房 · 两北一南三栋十六层"
+      ],
+      "size_mb": 0.35,
+      "total_objects": 52,
+      "mesh_objects": 52,
+      "total_verts": 177460,
+      "total_polys": 92203
+    },
+    {
+      "file": "08d_wenyuan.blend",
+      "mod_collection": "MOD_08d_文苑",
+      "source_collections": [
+        "20 文苑 · 沿街展板及曲径"
+      ],
+      "size_mb": 0.36,
+      "total_objects": 54,
+      "mesh_objects": 54,
+      "total_verts": 36274,
+      "total_polys": 12749
+    },
+    {
+      "file": "09_dorm_shangde.blend",
+      "mod_collection": "MOD_09_尚德园",
+      "source_collections": [
+        "18 四德园 · 尚德园"
+      ],
+      "size_mb": 2.57,
+      "total_objects": 89,
+      "mesh_objects": 89,
+      "total_verts": 431148,
+      "total_polys": 303498
+    },
+    {
+      "file": "10_dorm_kunde.blend",
+      "mod_collection": "MOD_10_坤德园",
+      "source_collections": [
+        "18 四德园 · 坤德园"
+      ],
+      "size_mb": 2.45,
+      "total_objects": 134,
+      "mesh_objects": 134,
+      "total_verts": 639048,
+      "total_polys": 446022
+    },
+    {
+      "file": "11_dorm_houde.blend",
+      "mod_collection": "MOD_11_厚德园",
+      "source_collections": [
+        "18 四德园 · 厚德园"
+      ],
+      "size_mb": 2.56,
+      "total_objects": 87,
+      "mesh_objects": 87,
+      "total_verts": 429668,
+      "total_polys": 303337
+    },
+    {
+      "file": "12_dorm_qiande.blend",
+      "mod_collection": "MOD_12_乾德园",
+      "source_collections": [
+        "18 四德园 · 乾德园"
+      ],
+      "size_mb": 2.31,
+      "total_objects": 84,
+      "mesh_objects": 84,
+      "total_verts": 414628,
+      "total_polys": 292207
+    },
+    {
+      "file": "13_dorm_walkways.blend",
+      "mod_collection": "MOD_13_四德园公共步道",
+      "source_collections": [
+        "18 四德园 · 院侧步道"
+      ],
+      "size_mb": 0.7,
+      "total_objects": 842,
+      "mesh_objects": 842,
+      "total_verts": 595404,
+      "total_polys": 421196
+    },
+    {
+      "file": "14_foliage_trees.blend",
+      "mod_collection": "MOD_14_校园林带与植被",
+      "source_collections": [
+        "21 道路 · 门坪与校园林带"
+      ],
+      "size_mb": 4.67,
+      "total_objects": 3982,
+      "mesh_objects": 3982,
+      "total_verts": 24258872,
+      "total_polys": 12379853
+    },
+    {
+      "file": "15_lights_cameras.blend",
+      "mod_collection": "MOD_15_灯光与复核相机",
+      "source_collections": [
+        "22 暮色 · 灯光",
+        "南苑与东苑 · 实景复核相机"
+      ],
+      "size_mb": 0.15,
+      "total_objects": 503,
+      "mesh_objects": 0,
+      "total_verts": 0,
+      "total_polys": 0
+    }
+  ],
+  "master": {
+    "file": "campus_master.blend",
+    "size_mb": 0.47,
+    "total_objects": 11665,
+    "mesh_objects": 11162,
+    "total_verts": 45615907,
+    "total_polys": 25535430
+  }
+}
