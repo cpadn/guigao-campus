@@ -36,7 +36,7 @@
 
       <button id="openWardrobe" class="menuItem active" type="button">
         <span class="itemLabel">我的角色</span>
-        <span class="itemTag wardrobeTag">已开通 · 3套造型换装</span>
+        <span class="itemTag wardrobeTag">已开通 · 6套造型换装</span>
       </button>
 
       <button id="openAlbumMenu" class="menuItem active" type="button">
@@ -93,11 +93,11 @@
     <header class="wardrobeHead">
       <div class="wardrobeEyebrow">MY CHARACTER · 角色衣橱</div>
       <h2>我的角色</h2>
-      <p>已接入三套写实少年造型，选择后立即同步至校园单人漫游与滑板姿态。</p>
+      <p>五套校园穿搭和小奶蛙可供选择。选中后自动保存，漫游和滑板共用当前角色。</p>
     </header>
     <div id="wardrobeCards" class="wardrobeCards" role="radiogroup" aria-label="选择角色造型"></div>
     <div class="wardrobeFoot">
-      <button id="wardrobeApply" class="wardrobePrimaryBtn" type="button">穿上并进入单人漫游</button>
+      <button id="wardrobeApply" class="wardrobePrimaryBtn" type="button">确认并进入单人漫游</button>
       <button id="wardrobeClose" class="wardrobeSecondaryBtn" type="button">保存当前穿搭并返回</button>
     </div>
   </aside>
@@ -121,7 +121,7 @@
     <nav class="tools" aria-label="环境和设置">
       <button id="photoBtn" title="进入拍照模式：自由构图 · 滤镜 · 快门留念 (P)"><span data-icon="camera"></span><span>拍照</span><kbd>P</kbd></button>
       <button id="albumBtn" title="打开校园相册：查看与保存照片 (K)"><span data-icon="album"></span><span>相册</span><i id="albumCount" class="badgeCount" hidden></i><kbd>K</kbd></button>
-      <button id="wardrobeBtn" title="角色换装：切换三套写实人物造型 (U)"><span data-icon="wardrobe"></span><span>换装</span><kbd>U</kbd></button>
+      <button id="wardrobeBtn" title="角色换装：切换六套造型 (U)"><span data-icon="wardrobe"></span><span>换装</span><kbd>U</kbd></button>
       <button id="wheelBtn" title="打开功能轮盘 (Tab)"><span data-icon="wheel"></span><span>轮盘</span><kbd>Tab</kbd></button>
       <button id="packBtn" title="道具轮盘 (按住 Q)" aria-label="道具"><span data-icon="pack"></span><span>道具</span><kbd>Q</kbd></button>
       <button id="weather" title="切换天气：晴朗 / 细雨 / 大雪 (N)" aria-pressed="false"><span data-icon="sun"></span><span id="weatherText">晴朗</span><kbd>N</kbd></button>
@@ -167,6 +167,12 @@
   </aside>
   <div id="dock">
   <div id="actionPrompt" hidden aria-live="polite"><kbd>空格</kbd><span id="actionPromptText">翻越</span></div>
+  <div id="frogActions" role="group" aria-label="小奶蛙动作" hidden>
+    <button type="button" data-clip="wave" data-key="KeyI"><kbd>I</kbd>挥手</button>
+    <button type="button" data-clip="stretch_yawn" data-key="KeyO"><kbd>O</kbd>伸懒腰打哈欠</button>
+    <button type="button" data-clip="sit_swing" data-key="Comma"><kbd>,</kbd>坐下晃腿</button>
+    <button type="button" data-clip="spin_cute" data-key="Period"><kbd>.</kbd>转圈撒娇</button>
+  </div>
   <div class="hints" id="hints">
     <span><i data-icon="mouse"></i>点击环视</span>
     <span><kbd>WASD</kbd>移动</span>
@@ -439,7 +445,7 @@
     <dt>Tab</dt><dd>按住打开功能轮盘，移动选择，松开执行。</dd>
     <dt>Z</dt><dd>放大或缩回左下角战术雷达小地图</dd>
     <dt>B</dt><dd>召唤 / 收起街头滑板（W/S 加速刹车、A/D 压弯、Shift 极速冲刺、C/Ctrl 甩尾漂移、E/Q 抬头 Manual、空格 豚跳 Ollie + 空中转体）</dd>
-    <dt>U</dt><dd>打开「我的角色」3D 换装台，随时切换蓝白校服外套 / 日常休闲 / 橙红夏装三套造型</dd>
+    <dt>U</dt><dd>打开 3D 衣橱，切换五套校园穿搭或小奶蛙。小奶蛙停下后，按 I 挥手、O 伸懒腰打哈欠、逗号坐下晃腿、句号转圈撒娇</dd>
     <dt>M</dt><dd>打开校园大地图传送</dd>
     <dt>H / G / ? / [ ]</dt><dd>快速隐藏界面 / 全屏 / 操作说明 / 校样机位</dd>
   </dl>

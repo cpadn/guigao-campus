@@ -70,7 +70,7 @@ export const tour={
 const wardrobe={
   inited:false,fromMenu:true,selectedId:'uniform',
   renderer:null,scene:null,camera:null,stageGroup:null,
-  models:new Map(),currentObj:null,
+  models:new Map(),currentObj:null,frogMixer:null,lastFrame:0,
   rotY:0.24,targetRotY:0.24,camClose:false,
   dragging:false,lastX:0,raf:0,loadSeq:0
 };
@@ -184,9 +184,6 @@ function initWardrobeStage() {
   });
   $('#wardrobeCamReset')?.addEventListener('click',()=>{wardrobe.targetRotY=0.22;});
 
-  // 渲染全部造型卡片（含贵高实拍夏装与春秋外套共 5 套）
-  const headDesc=document.querySelector('.wardrobeHead p');
-  if(headDesc) headDesc.textContent=`已接入 ${OUTFITS.length} 套写实少年造型（含两套贵高实拍校服），选择后立即同步至校园漫游与滑板姿态。`;
   const cardsEl=$('#wardrobeCards');
   cardsEl.innerHTML='';
   for(const item of OUTFITS) {
@@ -221,7 +218,7 @@ async function selectWardrobeOutfit(id) {
     el.classList.toggle('selected',active);
     const badge=el.querySelector('.outfitBadge');
     const item=OUTFITS.find(o=>o.id===el.dataset.outfit);
-    if(badge&&item) badge.textContent=active?'当前穿戴':item.tag;
+    if(badge&&item) badge.textContent=active?'已选中':item.tag;
   }
   // 立即同步主游戏角色造型
   if(tour.avatar) {
@@ -242,6 +239,10 @@ async function selectWardrobeOutfit(id) {
       if(seq!==wardrobe.loadSeq) return;
       obj=gltf.scene;
       tuneCharacterMaterials(obj);
+      if(spec.id==='xiaonaiwa') {
+        wardrobe.frogMixer=new T.AnimationMixer(obj);
+        wardrobe.frogMixer.clipAction(T.AnimationClip.findByName(gltf.animations,'idle')).play();
+      }
       wardrobe.models.set(spec.id,obj);
       wardrobe.stageGroup.add(obj);
     } catch(err) {
@@ -266,9 +267,12 @@ function tickWardrobe(ts) {
     wardrobe.stageGroup.position.y=0;
   }
   const cam=wardrobe.camera;
-  const ty=wardrobe.camClose?1.42:1.02;
-  const tz=wardrobe.camClose?1.32:3.25;
-  const ly=wardrobe.camClose?1.40:0.90;
+  const frog=wardrobe.frogMixer?.getRoot()===wardrobe.currentObj;
+  if(frog) wardrobe.frogMixer.update(Math.min(.085,(ts-wardrobe.lastFrame)*.001));
+  wardrobe.lastFrame=ts;
+  const ty=wardrobe.camClose?(frog?1.51:1.42):1.02;
+  const tz=frog?Math.max(wardrobe.camClose?2.32:3.95,2.72/cam.aspect):(wardrobe.camClose?1.32:3.25);
+  const ly=wardrobe.camClose?(frog?1.31:1.40):0.90;
   cam.position.y+=(ty-cam.position.y)*.12;
   cam.position.z+=(tz-cam.position.z)*.12;
   cam.lookAt(0,ly,0);
@@ -284,9 +288,10 @@ function openWardrobe(fromMenu=false) {
   tour.wardrobeOpen=true;
   wardrobeScreen.hidden=false;
   $('#wardrobeBackText').textContent=fromMenu?'返回主菜单':'返回校园';
-  $('#wardrobeApply').textContent=fromMenu?'穿上并进入单人漫游':'确认穿搭并返回校园';
+  $('#wardrobeApply').textContent=fromMenu?'确认并进入单人漫游':'确认并返回校园';
   $('#wardrobeClose').hidden=!fromMenu;
   wardrobe.resize?.();
+  frogBar.hidden=true;
   const cur=tour.avatar?.currentOutfit||(localStorage.getItem('guigao_outfit')||'uniform');
   selectWardrobeOutfit(cur);
   cancelAnimationFrame(wardrobe.raf);
@@ -332,7 +337,7 @@ function initTitleMenu() {
   const wTag=document.querySelector('#openWardrobe .wardrobeTag');
   if(wTag) wTag.textContent=`已开通 · ${OUTFITS.length}套造型换装`;
   const wBtn=$('#wardrobeBtn');
-  if(wBtn) wBtn.title=`角色换装：切换 ${OUTFITS.length} 套写实人物造型 (U)`;
+  if(wBtn) wBtn.title=`角色换装：切换 ${OUTFITS.length} 套造型 (U)`;
   if(!titleScreen) return;
   if(autoStart) {titleScreen.hidden=true;return;}
   $('#startSolo')?.addEventListener('click',()=>enterSolo());
@@ -720,7 +725,7 @@ function look(dx,dy) {
 const WHEEL_ITEMS=[
   {id:'view',label:'切换人称',sub:'1 第一人称 / 2 第二人称 / 3 第三人称 (1-3 / V)',icon:'person',run:person},
   {id:'skate',label:'街头滑板',sub:'高速滑行 · C 漂移 · E 抬头 · 空格 豚跳 (B)',icon:'skate',run:toggleSkate},
-  {id:'wardrobe',label:'角色换装',sub:`打开 3D 角色衣橱，切换 ${OUTFITS.length} 套写实造型 (U)`,icon:'wardrobe',run:()=>openWardrobe(false)},
+  {id:'wardrobe',label:'角色换装',sub:`打开 3D 角色衣橱，切换 ${OUTFITS.length} 套造型 (U)`,icon:'wardrobe',run:()=>openWardrobe(false)},
   {id:'fly',label:'单人飞行',sub:'开启实体碰撞飞行，按 F 随时落地 (F)',icon:'fly',run:fly},
   {id:'photo',label:'拍照模式',sub:'自由取景、胶片滤镜与贵高水印留念 (P)',icon:'camera',run:()=>tour.photo?.enter()},
   {id:'album',label:'校园相册',sub:'浏览、收藏与下载你定格的校园照片 (K)',icon:'album',run:()=>tour.photo?.openAlbum()},
@@ -846,7 +851,24 @@ function closeWheel(execute=false) {
   }
 }
 
+const frogBar=$('#frogActions');
+const frogButtons=new Map();
+const canGesture=()=>tour.avatar.isFrog&&playing()&&canEquip()&&$('#diy').hidden;
+function triggerFrog(button) {
+  if(!canGesture()) return;
+  const p=tour.player;
+  if(!p.grounded||p.parkour||Math.hypot(p.vx,p.vz)>.03) return notify('停下脚步再做动作',1200);
+  if(tour.first) setCamMode(1,true);
+  tour.avatar.playFrogAction(button.dataset.clip);
+  fade();
+  canvas.focus({preventScroll:true});
+}
+
 function bindControls() {
+  for(const button of frogBar.querySelectorAll('button')) {
+    frogButtons.set(button.dataset.key,button);
+    button.onclick=()=>triggerFrog(button);
+  }
   const actions={
     BracketLeft:()=>nextView(-1),BracketRight:()=>nextView(1),
     Digit1:()=>setCamMode(0),Digit2:()=>setCamMode(1),Digit3:()=>setCamMode(2),
@@ -890,6 +912,12 @@ function bindControls() {
       if(code==='KeyN' && !e.repeat && wheelChoices===slots) {
         weather();syncSnowSlots();highlightWheel(tour.wheelIndex);
       }
+      return;
+    }
+    if(tour.avatar.isFrog && frogButtons.has(code)) {
+      if(e.repeat||e.altKey||e.ctrlKey||e.target.isContentEditable||e.target.matches?.('input,textarea,select')) return;
+      e.preventDefault();
+      triggerFrog(frogButtons.get(code));
       return;
     }
     if(e.target.tagName==='SELECT' && ['Space','Enter','ArrowDown','ArrowUp','ArrowLeft','ArrowRight'].includes(code)) return;
@@ -1111,7 +1139,8 @@ function followCamera(dt) {
   const a=tour,p=a.player,cam=a.camera;
   const cm=CAM_MODES[a.camMode],front=cm.mode==='front';
   const bump=-Math.sin(p.landImpact*Math.PI)*.065;
-  const target=p.viewY+p.eyeHeight+(cm.first?0:p.skating?.22:.26)+bump;
+  const eye=p.eyeHeight+(a.avatar.isFrog?(p.skating?.012:-.049):0);
+  const target=p.viewY+eye+(cm.first?0:p.skating?.22:.26)+bump;
   const y=a.reset||motion?target:Math.min(p.y+p.eyeHeight+.55,damp(anchor.y,target,p.grounded?16:32,dt));
   const head=p.y+(p.crouching?.48:.85);
   const ceiling=a.ground.raycastSolid3D(p.x,head,p.z,0,1,0,Math.max(.25,y-head+.25),true);
@@ -1281,6 +1310,15 @@ function frame(stamp) {
   a.previous=stamp;
   const inPhoto=!!a.photo?.active;
   const viewing=a.photo?.albumOpen || filmResult.open;
+  const showActions=canGesture();
+  if(frogBar.hidden===showActions) frogBar.hidden=!showActions;
+  if(showActions||frogBar.dataset.active) {
+    const name=showActions&&a.avatar.frogAction||'';
+    if(frogBar.dataset.active!==name) {
+      frogBar.dataset.active=name;
+      for(const b of frogButtons.values()) b.classList.toggle('active',b.dataset.clip===name);
+    }
+  }
   if(!a.ready || (!a.inMenu && !a.wardrobeOpen && !viewing)) {
     const time=stamp*.001, p=a.player, modal=hasModal();
     if(a.rate && !a.inMenu) setTime(a.hour+dt*a.rate/3600);
@@ -1301,10 +1339,11 @@ function frame(stamp) {
       notify('湖冰已融 · 已返回岸边');
     }
     if(active && !first && a.fw.current && !a.fw.preview) {
-      state.grip=handGrip(a.avatar.model,a.pitch,a.fw.recoil);
+      state.grip=a.avatar.isFrog?a.avatar.frogGrip():handGrip(a.avatar.model,a.pitch,a.fw.recoil);
     }
     a.fw.update(dt,a.fp.prepare(state));
-    a.fp.update(dt,state);
+    if(a.avatar.isFrog) a.fp.setVisible(false);
+    else a.fp.update(dt,state);
     itemPrompt(active);
     a.camera.getWorldDirection(dir);
     a.model.update(a.camera.position);

@@ -13,7 +13,9 @@ export const OUTFITS=[
   {id:'daily',name:'日常休闲',short:'日常衬衣',tag:'轻爽通勤',accent:'#7fb3d5',
    desc:'浅蓝棉质衬衣叠穿白棉 T，搭配米色帆布包、腰带与精致腕表',url:'./app/characters/01_daily.glb'},
   {id:'summer',name:'橙红夏装',short:'橙红夏装',tag:'盛夏活力',accent:'#e86a48',
-   desc:'活力橙红短袖配靛蓝长裤与米白网球鞋，轻盈透气的夏季造型',url:'./app/characters/03_summer.glb'}
+   desc:'活力橙红短袖配靛蓝长裤与米白网球鞋，轻盈透气的夏季造型',url:'./app/characters/03_summer.glb'},
+  {id:'xiaonaiwa',name:'小奶蛙',short:'小奶蛙',tag:'趣味动作',accent:'#f6d995',
+   desc:'奶黄色的小伙伴。停下脚步，挥挥手、伸个懒腰，或坐下来晃晃腿。',url:'./app/characters/06_xiaonaiwa.glb'}
 ];
 
 const _gltfLoader=new GLTFLoader();
@@ -101,7 +103,10 @@ export function tuneCharacterMaterials(root,field=null) {
       const isMetal=/五金|表盘|贝壳扣|表带/.test(name);
       const isSkin=/肤色/.test(name);
       const isHair=/发|眉|睫/.test(name);
-      if(isEye) {
+      if(/软胶|唇 •|眼 •/.test(name)) {
+        // 保留奶蛙 ORM 粗糙度和角膜的透明涂层。
+        m.envMapIntensity=isEye?.65:.32;
+      } else if(isEye) {
         if('envMapIntensity' in m) m.envMapIntensity=.62;
         if('roughness' in m) m.roughness=Math.min(m.roughness,.16);
       } else if(isMetal) {
@@ -751,7 +756,7 @@ export function visitor() {
   });
   let puffIdx=0, puffCooldown=0, wheelSpin=0;
 
-  // ==================== 3 套高精写实骨骼人物接入与统一动画/IK 驱动 ====================
+  // ==================== 角色光影与骨骼驱动 ====================
   // 只绘制当前蒙皮的 2.5 m 局部深度图，补足校园大范围阴影的近景精度。
   const glbRoot=new T.Scene();
   model.add(glbRoot);
@@ -779,6 +784,7 @@ export function visitor() {
     if(!model.visible||!activeRig)return;
     model.updateMatrixWorld(true);
     const {bones,ankleH}=activeRig;
+    const pivot=activeRig.mixer?_eA.setFromQuaternion(bones.Hips.quaternion,'YXZ').y:0;
     for(const [i,foot] of feet.entries()){
       foot.visible=player.grounded&&!player.skating&&!player.flying&&!player.parkour;
       if(!foot.visible)continue;
@@ -789,9 +795,18 @@ export function visitor() {
       foot.material.uniforms.strength.value=.57*Math.exp(-16*lift);
       w.y=ground+.006;
       model.worldToLocal(w);
-      w.z-=.043;
+      if(activeRig.mixer) {
+        foot.rotation.y=pivot;
+        w.x-=.039*Math.sin(pivot);
+        w.z-=.039*Math.cos(pivot);
+      } else w.z-=.043;
     }
     focus.copy(model.position);focus.y+=.9;
+    if(activeRig.mixer) {
+      // 自影范围随转圈、坐姿和滑板偏移。
+      bones.Hips.getWorldPosition(focus);
+      focus.y+=.42;
+    }
     lightDir.copy(field.sunDir.value).lerp(field.moonDir.value,T.MathUtils.smoothstep(field.night.value,.44,.68)).normalize();
     keyCam.position.copy(focus).addScaledVector(lightDir,2.5);
     keyCam.lookAt(focus);
@@ -975,6 +990,59 @@ export function visitor() {
     };
   }
 
+  function prepareFrog({scene:wrap,animations}) {
+    tuneCharacterMaterials(wrap,field);
+    const bones={};
+    wrap.traverse(o=>{if(o.isBone) bones[o.name]=o;});
+    const mixer=new T.AnimationMixer(wrap);
+    const clips=Object.fromEntries(animations.map(c=>[c.name,mixer.clipAction(c)]));
+    clips.idle.play();
+    clips.walk.setEffectiveWeight(0).play();
+    clips.run.setEffectiveWeight(0).play();
+    const gestures=[clips.wave,clips.stretch_yawn,clips.sit_swing,clips.spin_cute];
+    for(const action of gestures) action.setLoop(T.LoopOnce,1).setEffectiveWeight(0);
+    return {wrap,bones,ankleH:.11648,mixer,clips,gestures,gesture:null};
+  }
+
+  function poseFrog(rig,p,speed,dt,deckCenter) {
+    const {wrap,mixer,clips:{idle,walk,run}}=rig;
+    if(p.skating) {
+      // 双足沿板长侧站，脚垫中心在根前 116 mm。板的俯仰与压弯一同传给角色。
+      wrap.position.set(-.115976,0,0).applyQuaternion(boardPivot.quaternion).add(deckCenter);
+      wrap.quaternion.copy(boardPivot.quaternion);
+      wrap.rotateY(Math.PI/2);
+    } else {
+      wrap.position.set(0,p.grounded?p.y-p.viewY:0,0);
+      wrap.rotation.set(0,Math.PI,0);
+    }
+    wrap.scale.y=p.skating?1:1-.42*crouchW;
+    const pace=p.grounded&&!p.skating&&!p.parkour&&!p.flying?speed:0;
+    const moving=T.MathUtils.smoothstep(pace,.03,.8);
+    const fast=T.MathUtils.smoothstep(pace,1.75,3.5);
+    // 两段同为左脚先落地，按实走距离推进同一相位。
+    const cycles=pace/T.MathUtils.lerp(.815370,1.512439,fast);
+    walk.timeScale=cycles*walk.getClip().duration;
+    run.timeScale=cycles*run.getClip().duration;
+    // 单次动作占用的权重在起收、切换和迈步时交还给基础步态。
+    if(speed>.03||!p.grounded||p.skating||p.flying||p.parkour) rig.gesture=null;
+    let base=1;
+    for(const action of rig.gestures) {
+      if(!action.isRunning()) continue;
+      if(p.skating) {action.stop().setEffectiveWeight(0);continue;}
+      const current=action===rig.gesture;
+      const remaining=action.getClip().duration-action.time-dt;
+      const weight=Math.max(0,Math.min(1,remaining/.16,action.weight+(current?dt:-dt)/.16));
+      action.setEffectiveWeight(weight);
+      if(!current&&!weight) action.stop();
+      base-=weight;
+    }
+    idle.setEffectiveWeight(base*(1-moving));
+    walk.setEffectiveWeight(base*moving*(1-fast));
+    run.setEffectiveWeight(base*moving*fast);
+    mixer.update(dt);
+    if(rig.gesture&&!rig.gesture.isRunning()) rig.gesture=null;
+  }
+
   async function setOutfit(id) {
     const spec=OUTFITS.find(o=>o.id===id)||OUTFITS[0];
     currentOutfitId=spec.id;
@@ -984,13 +1052,21 @@ export function visitor() {
     if(!rig) {
       const gltf=await loadOutfitGLB(spec.url);
       if(seq!==loadSeq) return spec;
-      rig=prepareRig(gltf);
+      rig=spec.id==='xiaonaiwa'?prepareFrog(gltf):prepareRig(gltf);
       rigPool.set(spec.id,rig);
       glbRoot.add(rig.wrap);
     }
     if(seq!==loadSeq) return spec;
     for(const [k,r] of rigPool.entries()) r.wrap.visible=(k===spec.id);
+    if(activeRig?.mixer && activeRig!==rig) {
+      for(const action of activeRig.gestures) action.stop().setEffectiveWeight(0);
+      activeRig.gesture=null;
+    }
     activeRig=rig;
+    for(const foot of feet) {
+      foot.rotation.y=0;
+      foot.scale.set(rig.mixer?1.8:1,1,rig.mixer?1.36:1);
+    }
     procRoot.visible=false;
     return spec;
   }
@@ -1212,6 +1288,15 @@ export function visitor() {
       for(const k of ['fixtureMap','lightingMap','sunDir','moonDir','night','dusk','rain','lampGlow'])field[k]=uniforms[k];
     },
     get currentOutfit(){return currentOutfitId;},
+    get isFrog(){return !!activeRig?.mixer;},
+    get frogAction(){return activeRig?.gesture?.getClip().name;},
+    frogGrip() {
+      // 奶蛙没有 Hand_R，握点取右前臂末端，不覆盖剪辑里的手臂旋转。
+      return activeRig.bones.Forearm_R.localToWorld(new T.Vector3(0,.208,0));
+    },
+    playFrogAction(name) {
+      activeRig.gesture=activeRig.clips[name].reset().setEffectiveWeight(0).play();
+    },
     setOutfit,
     loadOutfitGLB,
     prepareRig,
@@ -1260,6 +1345,11 @@ export function visitor() {
       // 绕后桥轴心抬头（抬头时后轮稳稳贴地，板头高高昂起！）
       boardPivot.position.set(0,0,.21);
       boardMeshRoot.position.set(0,0,-.21);
+      // 扩宽板面容纳圆脚垫，按两脚间距定位。只改变当前滑板，不影响第一人称的原人物副本。
+      const frog=!!activeRig?.mixer;
+      boardMeshRoot.scale.set(frog?1.65:1,1,frog?1.32:1);
+      frontFootAnchor.position.z=frog?-.2093/boardMeshRoot.scale.z:-.175;
+      rearFootAnchor.position.z=frog?.2093/boardMeshRoot.scale.z:.165;
       boardPivot.rotation.set(totalBoardPitch,0,carveRoll);
       boardPivot.updateMatrix();
       boardMeshRoot.updateMatrix();
@@ -1289,6 +1379,7 @@ export function visitor() {
       }
 
       const pushKick=p.pushing?Math.sin(p.pushPhase):0;
+      if(frog) return poseFrog(activeRig,p,0,dt,_vA.addVectors(frontAnchor,rearAnchor).multiplyScalar(.5));
       if(activeRig) {
         poseRig(activeRig,p,speed,time,dt,reset,{frontAnchor,rearAnchor,deckUp,deckFwd,boostW,driftW,manPitch,carveRoll,pushKick});
         return;
@@ -1342,6 +1433,8 @@ export function visitor() {
       }
       return;
     }
+
+    if(activeRig?.mixer) return poseFrog(activeRig,p,speed,dt);
 
     // 步态相位推进（真实步幅配比：步行 1.32m / 慢跑 2.25m / 冲刺 3.35m，拒绝鬼畜倒腾腿）
     const fullStride=crouchW>.5?1.15:(1.32+.93*jogW+1.10*sprintW);

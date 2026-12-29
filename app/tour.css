@@ -927,6 +927,24 @@ body:has(#photoChrome[inert]):not(:has(dialog[open],#albumScreen:not([hidden])))
 }
 .hints.vanish,#dock:has(#actionPrompt:not([hidden])) .hints{display:none}
 .skateKeys{flex-wrap:wrap;justify-content:center}
+#frogActions{
+  display:flex;flex-wrap:wrap;justify-content:center;gap:3px;padding:5px;
+  color:#fff9e3;background:rgba(15,24,33,.88);border:1px solid var(--border);
+  border-radius:16px;box-shadow:0 4px 16px #0003;backdrop-filter:blur(12px)
+}
+#frogActions button{
+  display:flex;align-items:center;gap:6px;white-space:nowrap;
+  padding:7px 10px;border-radius:11px;font-size:13px
+}
+#frogActions kbd{font-size:13px;color:#ffdf99;border-color:#ffdf9966}
+#frogActions button:hover{background:#ffffff20}
+#frogActions button.active{background:#ffe4a5;color:#312510}
+#frogActions button.active kbd{color:inherit;border-color:#67462066}
+#frogActions:not([hidden])~.hints{display:none}
+@media(max-width:600px){
+  #frogActions{display:grid;grid-template-columns:repeat(2,auto)}
+  #frogActions button{font-size:12px;padding:4px 7px}
+}
 #tip{width:max-content;max-width:calc(100% - 40px);white-space:normal;text-align:center}
 #clockText,#photoTime,.dial,.rates,.presets small{font-variant-numeric:tabular-nums}
 #clockText{font-size:15px;letter-spacing:.035em;white-space:nowrap}
