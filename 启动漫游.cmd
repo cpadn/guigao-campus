@@ -4,7 +4,7 @@ chcp 65001 >nul 2>&1
 cd /d "%~dp0"
 
 if not exist "%~dp0index.html" goto missing_files
-if not exist "%~dp0模型\campus.glb" goto missing_files
+if not exist "%~dp0模型\campus.glb" if not exist "%~dp0模型\campus.glb.gz" goto missing_files
 
 set "PS_NOOPEN="
 if /i "%~1"=="--no-open" set "PS_NOOPEN=-NoOpen"

@@ -5,8 +5,9 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $Root = $PSScriptRoot
-if (-not (Test-Path (Join-Path $Root 'index.html')) -or -not (Test-Path (Join-Path $Root '模型\campus.glb'))) {
-    Write-Host '未检测到完整校园文件（缺少 index.html 或 模型\campus.glb）。' -ForegroundColor Red
+$hasCampus = (Test-Path (Join-Path $Root '模型\campus.glb')) -or (Test-Path (Join-Path $Root '模型\campus.glb.gz'))
+if (-not (Test-Path (Join-Path $Root 'index.html')) -or -not $hasCampus) {
+    Write-Host '未检测到完整校园文件（缺少 index.html 或 模型\campus.glb / campus.glb.gz）。' -ForegroundColor Red
     Write-Host '请先右键压缩包选择【全部解压缩】，再双击解压文件夹里的「启动漫游.cmd」！' -ForegroundColor Yellow
     exit 1
 }
@@ -15,6 +16,7 @@ $code = @'
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -88,8 +90,19 @@ public class GuigaoStaticServer : IDisposable {
             client.SendTimeout = 60000;
             try {
                 using (var ns = client.GetStream()) {
-                    var reqLine = ReadRequestLine(ns);
+                    var rawHeaders = ReadRequestHeaders(ns);
+                    if (string.IsNullOrEmpty(rawHeaders)) return;
+                    var lines = rawHeaders.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
+                    var reqLine = lines.Length > 0 ? lines[0].Trim() : "";
                     if (string.IsNullOrEmpty(reqLine)) return;
+                    bool acceptGzip = false;
+                    for (int i = 1; i < lines.Length; i++) {
+                        if (lines[i].StartsWith("Accept-Encoding:", StringComparison.OrdinalIgnoreCase) &&
+                            lines[i].IndexOf("gzip", StringComparison.OrdinalIgnoreCase) >= 0) {
+                            acceptGzip = true;
+                            break;
+                        }
+                    }
                     var parts = reqLine.Split(' ');
                     if (parts.Length < 2) return;
                     string method = parts[0].ToUpperInvariant();
@@ -108,7 +121,60 @@ public class GuigaoStaticServer : IDisposable {
                     }
                     if (reqPath == "/") reqPath = "/index.html";
                     string localPath = Path.GetFullPath(Path.Combine(_root, reqPath.TrimStart('/').Replace('/', Path.DirectorySeparatorChar)));
-                    if (!localPath.StartsWith(_root, StringComparison.OrdinalIgnoreCase) || !File.Exists(localPath)) {
+                    if (!localPath.StartsWith(_root, StringComparison.OrdinalIgnoreCase)) {
+                        WriteSimple(ns, "404 Not Found", "Not Found");
+                        return;
+                    }
+
+                    // 支持无缝返回无损压缩版 campus.glb.gz，实现克隆即玩
+                    if (string.Equals(reqPath, "/模型/campus.glb", StringComparison.OrdinalIgnoreCase)) {
+                        string gzPath = localPath + ".gz";
+                        bool rawExists = File.Exists(localPath);
+                        bool gzExists = File.Exists(gzPath);
+                        bool useGz = gzExists && (!rawExists || File.GetLastWriteTimeUtc(gzPath) > File.GetLastWriteTimeUtc(localPath));
+                        if (useGz) {
+                            var gzInfo = new FileInfo(gzPath);
+                            if (acceptGzip) {
+                                string gzHeader =
+                                    "HTTP/1.1 200 OK\r\n" +
+                                    "Content-Type: model/gltf-binary\r\n" +
+                                    "Content-Encoding: gzip\r\n" +
+                                    "Vary: Accept-Encoding\r\n" +
+                                    "Content-Length: " + gzInfo.Length + "\r\n" +
+                                    "Cache-Control: no-cache\r\n" +
+                                    "Cross-Origin-Resource-Policy: same-origin\r\n" +
+                                    "Connection: close\r\n\r\n";
+                                byte[] gzHdrBytes = Encoding.ASCII.GetBytes(gzHeader);
+                                ns.Write(gzHdrBytes, 0, gzHdrBytes.Length);
+                                if (method == "GET") {
+                                    using (var fs = new FileStream(gzPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536)) {
+                                        fs.CopyTo(ns, 65536);
+                                    }
+                                }
+                                ns.Flush();
+                                return;
+                            } else {
+                                string plainHeader =
+                                    "HTTP/1.1 200 OK\r\n" +
+                                    "Content-Type: model/gltf-binary\r\n" +
+                                    "Cache-Control: no-cache\r\n" +
+                                    "Cross-Origin-Resource-Policy: same-origin\r\n" +
+                                    "Connection: close\r\n\r\n";
+                                byte[] pHdrBytes = Encoding.ASCII.GetBytes(plainHeader);
+                                ns.Write(pHdrBytes, 0, pHdrBytes.Length);
+                                if (method == "GET") {
+                                    using (var fs = new FileStream(gzPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
+                                    using (var gzs = new GZipStream(fs, CompressionMode.Decompress)) {
+                                        gzs.CopyTo(ns, 65536);
+                                    }
+                                }
+                                ns.Flush();
+                                return;
+                            }
+                        }
+                    }
+
+                    if (!File.Exists(localPath)) {
                         WriteSimple(ns, "404 Not Found", "Not Found");
                         return;
                     }
@@ -136,15 +202,11 @@ public class GuigaoStaticServer : IDisposable {
         }
     }
 
-    private static string ReadRequestLine(NetworkStream ns) {
+    private static string ReadRequestHeaders(NetworkStream ns) {
         var ms = new MemoryStream();
         int b;
-        string firstLine = null;
         while (ms.Length < 16384 && (b = ns.ReadByte()) != -1) {
             ms.WriteByte((byte)b);
-            if (firstLine == null && b == '\n') {
-                firstLine = Encoding.ASCII.GetString(ms.ToArray()).Trim();
-            }
             if (ms.Length >= 4) {
                 byte[] arr = ms.ToArray();
                 int n = arr.Length;
@@ -153,7 +215,7 @@ public class GuigaoStaticServer : IDisposable {
                 }
             }
         }
-        return firstLine;
+        return Encoding.ASCII.GetString(ms.ToArray());
     }
 
     private static void WriteSimple(NetworkStream ns, string status, string body) {
