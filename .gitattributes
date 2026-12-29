@@ -22,6 +22,7 @@
 # 3D 模型与媒体资产强制按二进制处理（避免 diff 卡顿与损坏）
 *.blend binary
 *.glb   binary
+*.gz    binary
 *.gltf  binary
 *.bin   binary
 *.png   binary

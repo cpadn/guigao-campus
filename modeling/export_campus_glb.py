@@ -4,6 +4,8 @@
 用法：
   blender --background modeling/campus_master.blend --python modeling/export_campus_glb.py -- 模型/campus.glb
 """
+import gzip
+import shutil
 import sys
 from pathlib import Path
 import bpy
@@ -54,6 +56,13 @@ def main():
 
     size_mb = out_path.stat().st_size / (1024 * 1024)
     print(f"[OK] 导出完成: {out_path} ({size_mb:.2f} MB)")
+
+    # 4. 同步生成无损 gzip 版 campus.glb.gz（约 32 MB，可直接入库实现克隆即玩）
+    gz_path = out_path.with_name(out_path.name + ".gz")
+    with out_path.open("rb") as f_in, gzip.open(gz_path, "wb", compresslevel=6) as f_out:
+        shutil.copyfileobj(f_in, f_out)
+    gz_mb = gz_path.stat().st_size / (1024 * 1024)
+    print(f"[OK] 同步生成无损压缩包: {gz_path} ({gz_mb:.2f} MB，可直接提交 Git)")
 
 
 if __name__ == "__main__":

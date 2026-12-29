@@ -17,9 +17,9 @@ guigao-campus/
 ├── 建模源码/                         # 自动化建模 Python 脚本
 ├── app/                             # 网页漫游交互代码、外景与角色模型
 ├── vendor/                          # 前端第三方库
-├── 模型/                            # campus.json、dorm_sd202.glb（campus.glb 超过100MB不入库，本地生成或从 Releases 下载）
+├── 模型/                            # campus.glb.gz（32MB无损压缩，克隆即玩）、campus.json、dorm_sd202.glb
 ├── index.html                       # 网页漫游入口
-└── 启动漫游.cmd                      # 双击本地启动校园漫游预览
+└── 启动漫游.cmd                      # 克隆后无需下载任何附件，直接双击即可在浏览器漫游！
 ```
 
 ---
@@ -75,5 +75,5 @@ guigao-campus/
 
 1. 审核并合并队友提交的 PR 到 `main` 分支后，在 GitHub Desktop 点 **`Pull`** 拉取最新文件；
 2. 打开 `modeling/campus_master.blend` 检查全校拼接效果（如有全新模块文件，在总装里 `文件 -> 关联 (Link)` 进其 `MOD_` 集合并保存）；
-3. 双击 `modeling/一键导出漫游GLB.cmd`，自动生成最新 `模型/campus.glb`；
-4. 双击根目录 `启动漫游.cmd` 预览，确认无误后可将最新 `campus.glb` 上传到 GitHub 右侧 **`Releases`** 供大家下载。
+3. 双击 `modeling/一键导出漫游GLB.cmd`，自动生成最新 `模型/campus.glb` 以及无损压缩版 `模型/campus.glb.gz`（~32 MB）；
+4. 双击根目录 `启动漫游.cmd` 预览，确认无误后直接提交并推送 `模型/campus.glb.gz`，队友 `Pull` 后无需下附件即可直接双击玩最新版。
