@@ -1,7 +1,5 @@
 import * as T from 'three';
-import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js';
 
-const path='./app/landscape/';
 // 补足三公里圆形地形至原影像四角。之外只有经过模糊与雾化的远景，不增加可探索面积。
 function backdrop(mesh,root,mat){
   const edge=[],p=mesh.geometry.attributes.position,xyz=[],uv=[],idx=[];
@@ -25,12 +23,7 @@ function backdrop(mesh,root,mat){
   g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();
   const outer=new T.Mesh(g,mat);outer.name='卫星地表背景 · 雾化远景';root.add(outer);
 }
-export async function surroundings(renderer) {
-  const loader=new T.TextureLoader();
-  const [file,land,dem,stone,grain]=await Promise.all([
-    new GLTFLoader().loadAsync(path+'district.glb'),loader.loadAsync(path+'land-4k.jpg'),
-    fetch(path+'dem.bin').then(r=>r.arrayBuffer()),loader.loadAsync(path+'granite.jpg'),loader.loadAsync(path+'mineral.jpg')
-  ]);
+export async function surroundings(renderer,[file,land,dem,stone,grain]) {
   const maxAF=Math.min(renderer.capabilities.getMaxAnisotropy(),8);
   land.anisotropy=stone.anisotropy=grain.anisotropy=maxAF;
   land.colorSpace=stone.colorSpace=T.SRGBColorSpace;

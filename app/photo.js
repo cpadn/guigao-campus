@@ -160,7 +160,7 @@ export function createPhotoSystem(ctx) {
     filterOnlyFav:false,
     // 自由拍照机位参数
     pos:new T.Vector3(),
-    anchor:new T.Vector3(),
+    avatarHead:new T.Vector3(),
     yaw:0,
     pitch:0,
     roll:0,
@@ -172,8 +172,7 @@ export function createPhotoSystem(ctx) {
     showStamp:true,
     hideAvatar:false,
     savedAvatarVis:true,
-    savedFov:50,
-    savedRoll:0,
+    savedView:null,
     dragging:false,
     lastX:0,
     lastY:0
@@ -294,19 +293,21 @@ export function createPhotoSystem(ctx) {
     ctx.closeWheel?.();
     if(document.querySelector('dialog[open]')) document.querySelector('dialog[open]').close();
 
+    const cam=ctx.tour.camera;
     state.active=true;
-    state.savedFov=ctx.tour.camera.fov;
+    state.savedView={
+      position:cam.position.clone(),quaternion:cam.quaternion.clone(),
+      fov:cam.fov,near:cam.near
+    };
     state.savedAvatarVis=ctx.tour.avatar.model.visible;
     state.hideAvatar=ctx.tour.first || !state.savedAvatarVis;
     state.roll=0;
-    state.fov=T.MathUtils.clamp(ctx.tour.camera.fov,24,85);
+    state.fov=T.MathUtils.clamp(cam.fov,24,85);
 
-    // 漫游时围绕角色构图，鸟瞰时以当前机位为中心，避免首次移镜跳回地面。
-    const cam=ctx.tour.camera;
+    // 漫游和鸟瞰都从当前世界坐标开始。人物头部位置仅用于近距离隐藏人物。
     state.pos.copy(cam.position);
     const p=ctx.tour.player;
-    if(ctx.tour.flying) state.anchor.copy(cam.position);
-    else state.anchor.set(p.x,p.viewY+1.45,p.z);
+    state.avatarHead.set(p.x,p.viewY+1.45,p.z);
     const eul=new T.Euler().setFromQuaternion(cam.quaternion,'YXZ');
     state.pitch=T.MathUtils.clamp(eul.x,-1.45,1.45);
     state.yaw=-eul.y;
@@ -319,7 +320,7 @@ export function createPhotoSystem(ctx) {
     updateSky();
     syncControlsUI();
     ctx.tour.avatar.model.visible=!state.hideAvatar;
-    ctx.notify('已进入拍照模式 · 拖动调整角度 · WASD/QE 移动构图 · 空格快门',3200);
+    ctx.notify('自由取景 · 可穿过实体 · 拖动转向 · WASD/QE 移动 · Shift 加速 · 空格快门',3200);
   }
 
   function exitPhotoMode() {
@@ -336,11 +337,16 @@ export function createPhotoSystem(ctx) {
     overlay.hidden=true;
     sceneCanvas.style.filter='';
     if(vigEl) vigEl.style.opacity='0';
-    ctx.tour.camera.fov=state.savedFov||ctx.baseFov();
-    ctx.tour.camera.updateProjectionMatrix();
+    const cam=ctx.tour.camera, saved=state.savedView;
+    cam.position.copy(saved.position);
+    cam.quaternion.copy(saved.quaternion);
+    cam.fov=saved.fov;
+    cam.near=saved.near;
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    state.savedView=null;
     ctx.tour.avatar.model.visible=state.savedAvatarVis;
     ctx.hud.hidden=state.savedHudHidden;
-    ctx.tour.reset=true;
     sceneCanvas.focus({preventScroll:true});
   }
 
@@ -368,16 +374,7 @@ export function createPhotoSystem(ctx) {
         (sp*fKey + uKey),
         (-cy*cp*fKey + sy*rKey)
       );
-      if(move.lengthSq()>1e-6) {
-        move.normalize().multiplyScalar(fast*dt);
-        const want=state.pos.clone().add(move);
-        // 限制自由拍照镜头在主角周围 22m 内，便于构图且不飞出场景
-        const maxDist=ctx.tour.flying?120:22;
-        if(want.distanceTo(state.anchor)>maxDist) {
-          want.sub(state.anchor).setLength(maxDist).add(state.anchor);
-        }
-        state.pos.copy(ctx.tour.ground.slideCamera(state.pos,want));
-      }
+      if(move.lengthSq()>1e-6) state.pos.addScaledVector(move.normalize(),fast*dt);
     }
 
     applyCamera(cam,state);
@@ -386,12 +383,15 @@ export function createPhotoSystem(ctx) {
   function applyCamera(cam,view) {
     cam.position.copy(view.pos);
     cam.rotation.set(view.pitch,-view.yaw,T.MathUtils.degToRad(view.roll),'YXZ');
-    if(cam.fov!==view.fov) {
+    // 自由移动、跳转机位、预览和录制使用同一投影逻辑，仅随当前机位高度变化。
+    const near=T.MathUtils.clamp((cam.position.y-63)*.22,.118,cam.far*.1);
+    if(cam.fov!==view.fov || cam.near!==near) {
       cam.fov=view.fov;
+      cam.near=near;
       cam.updateProjectionMatrix();
     }
     cam.updateMatrixWorld();
-    ctx.tour.avatar.model.visible=!state.hideAvatar && cam.position.distanceTo(state.anchor)>.68;
+    ctx.tour.avatar.model.visible=!state.hideAvatar && cam.position.distanceTo(state.avatarHead)>.68;
   }
 
   function composeFrame(g) {

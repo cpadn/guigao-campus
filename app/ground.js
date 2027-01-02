@@ -296,6 +296,64 @@ function intersectRayBVH(bvh,ox,oy,oz,dx,dy,dz,maxT,roaming) {
 
 const _tmpV0=new T.Vector3(), _tmpV1=new T.Vector3();
 
+// 只在关闭穿透时执行。用人物半径的外切多边形裁剪三角形，得到整条竖直
+// 通道被实体占用的高度区间。这样连与移动方向平行的薄墙也不会漏掉。
+const flightHull=Array.from({length:24},(_,i)=>[Math.cos(i*Math.PI/12),Math.sin(i*Math.PI/12)]);
+function flightMeshSpans(inst,x,z,spans,crossings) {
+  if(!inst.inv) inst.inv=inst.mat.clone().invert();
+  if(!inst.entry.bvh) buildRayBVH(inst.entry);
+  const {nodes,tris,triCount}=inst.entry.bvh;
+  if(!triCount) return;
+  const r=radius+.004;
+  const {min,max}=new T.Box3(
+    new T.Vector3(x-r,inst.minY-.01,z-r),new T.Vector3(x+r,inst.maxY+.01,z+r)
+  ).applyMatrix4(inst.inv);
+  const stack=[0], a=new T.Vector3(), b=new T.Vector3(), c=new T.Vector3(), hit=new T.Vector3();
+  const ray=new T.Ray(new T.Vector3(x,inst.minY-1,z),new T.Vector3(0,1,0));
+  const flip=inst.mat.determinant()<0?-1:1;
+  while(stack.length) {
+    const i=stack.pop()*8;
+    if(nodes[i]>max.x || nodes[i+1]>max.y || nodes[i+2]>max.z ||
+       nodes[i+3]<min.x || nodes[i+4]<min.y || nodes[i+5]<min.z) continue;
+    const left=nodes[i+6], right=nodes[i+7];
+    if(right>=0) {stack.push(left,right); continue;}
+    for(let t=left;t<left-right;t++) {
+      const o=t*9;
+      a.fromArray(tris,o);
+      b.fromArray(tris,o+3).add(a).applyMatrix4(inst.mat);
+      c.fromArray(tris,o+6).add(a).applyMatrix4(inst.mat);
+      a.applyMatrix4(inst.mat);
+      if(Math.min(a.x,b.x,c.x)>x+r || Math.max(a.x,b.x,c.x)<x-r ||
+         Math.min(a.z,b.z,c.z)>z+r || Math.max(a.z,b.z,c.z)<z-r) continue;
+      // 厚实体内部可能完全不碰到侧面。按同一实例的出入面补齐实体内部，
+      // 不把本层顶面到下一层底面间的房间判成实心。
+      if(ray.intersectTriangle(a,b,c,false,hit)) {
+        const ny=(b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z);
+        let faces=crossings.get(inst.mat);
+        if(!faces) crossings.set(inst.mat,faces=[]);
+        faces.push([hit.y,ny*flip>0]);
+      }
+      let poly=[a,b,c];
+      for(const [nx,nz] of flightHull) {
+        const clipped=[];
+        let p=poly[poly.length-1], d=(p.x-x)*nx+(p.z-z)*nz-radius;
+        for(const q of poly) {
+          const e=(q.x-x)*nx+(q.z-z)*nz-radius;
+          if((e>0)!==(d>0)) clipped.push(p.clone().lerp(q,d/(d-e)));
+          if(e<=0) clipped.push(q);
+          p=q; d=e;
+        }
+        poly=clipped;
+        if(!poly.length) break;
+      }
+      if(!poly.length) continue;
+      let lo=Infinity, hi=-Infinity;
+      for(const p of poly) {lo=Math.min(lo,p.y);hi=Math.max(hi,p.y);}
+      spans.push([lo,hi]);
+    }
+  }
+}
+
 export class Ground {
   constructor(nav) {
     this.nav=nav;
@@ -542,6 +600,7 @@ export class Ground {
 
   // 每次只处理最深的接触，墙角的另一条边在下一次迭代处理。
   hit(x,z,y,r=radius,size=body,free=false,from=null,roaming=false) {
+    if(free && this.dormSystem?.near(x,z,y)) r=Math.min(r,.22);
     let deepest=0, push=null;
     const list=this.walls.get(key(x,z));
     if(list) for(const e of list) {
@@ -582,6 +641,8 @@ export class Ground {
         push={x:nx*amount,z:nz*amount,name:b.name,minY:b.minY,maxY:b.maxY,b};
       }
     }
+    const door=this.dormSystem?.hit(x,z,y,r,size,from);
+    if(door && (!push || Math.hypot(door.x,door.z)>Math.hypot(push.x,push.z))) return door;
     return push;
   }
 
@@ -612,6 +673,7 @@ export class Ground {
       const pre=this.hit(x,z,refY,radius,size,free,free?p:null);
       if(pre) {x+=pre.x; z+=pre.z; continue;}
       const h=this.height(x,z,p.y,maxStep,free);
+      if(free && this.dormSystem?.slabCrossing(p.x,p.z,p.y,x,z,h))return false;
       if(h>p.y+maxStep) return false;
       if(!free) {
         // 路线自动验算保持严格防跌规则，确保双向路线零偏差。
@@ -666,7 +728,7 @@ export class Ground {
     }
   }
   lowHeadroom(x,z,y,size=body) {
-    return cast(this.ceiling,x,z,y+size-.10,y+size+.02)>-Infinity || this.hit(x,z,y+size-.10,.20,.10,false);
+    return this.dormSystem?.headBlocked(x,z,y,size)||cast(this.ceiling,x,z,y+size-.10,y+size+.02)>-Infinity || this.hit(x,z,y+size-.10,.20,.10,false);
   }
 
   // 取消单人飞行时，精准寻找正下方（或极近安全点）的真实地面 / 屋顶 / 平台落脚位
@@ -735,6 +797,7 @@ export class Ground {
     if(!p.grounded || p.parkour || p.flying) return null;
     const len=Math.hypot(fx,fz);
     if(len<1e-4) return null;
+    if(this.dormSystem?.protectParkour(p.x,p.z,p.y,fx/len,fz/len))return null;
     const nx=fx/len, nz=fz/len;
     const size=body;
 
@@ -885,16 +948,45 @@ export class Ground {
     return this.boomAlong(eye,-dir.x,-dir.y,-dir.z,distance,true);
   }
 
-  // 拍照自由镜头位移防穿墙：保证自由相机移动路径不穿透任何 3D 实体墙或地面
-  slideCamera(from,to) {
-    const dx=to.x-from.x, dy=to.y-from.y, dz=to.z-from.z;
-    const len=Math.hypot(dx,dy,dz);
-    if(len<1e-5) return to;
-    const allow=this.boomAlong(from,dx/len,dy/len,dz/len,len);
-    const ratio=clamp(allow/len,0,1);
-    const nx=from.x+dx*ratio, ny=from.y+dy*ratio, nz=from.z+dz*ratio;
-    const minY=this.level(nx,nz,ny)+.22;
-    return new T.Vector3(nx,Math.max(ny,minY),nz);
+  // 从当前位置向上，逐个越过与脚至头顶相交的区间；一旦净空够高就停止。
+  safeFlightHeight(x,y,z) {
+    const spans=[], crossings=new Map(), seen=new Set();
+    const edge=radius+.004;
+    for(const px of [x-edge,x+edge]) for(const pz of [z-edge,z+edge]) {
+      for(const inst of this.solidGrid.get(key(px,pz))||[]) {
+        if(seen.has(inst) || inst.maxY<=y || inst.minX>x+edge || inst.maxX<x-edge ||
+           inst.minZ>z+edge || inst.maxZ<z-edge) continue;
+        seen.add(inst);
+        flightMeshSpans(inst,x,z,spans,crossings);
+      }
+    }
+    for(const faces of crossings.values()) {
+      faces.sort((a,b)=>a[0]-b[0]);
+      for(let i=1;i<faces.length;i++) {
+        if(!faces[i-1][1] && faces[i][1]) spans.push([faces[i-1][0],faces[i][0]]);
+      }
+    }
+    // 导航墙段、门楣及整块封闭区域也可能没有可见三角形。
+    for(const {b} of this.walls.get(key(x,z))||[]) {
+      if(!seen.has(b) && b.maxY>y && pointOnBlockerXZ(x,z,b,radius)) spans.push([b.minY,b.maxY]);
+      seen.add(b);
+    }
+    for(const b of this.nav.blockers) {
+      if(b.polygon && b.maxY>y && !seen.has(b) && !/水面/.test(b.name) && inside(x,z,b.polygon))
+        spans.push([b.minY,b.maxY]);
+    }
+    for(const grid of [this.upper,this.model,this.ceiling]) {
+      let h=cast(grid,x,z,y);
+      while(h>-Infinity) {spans.push([h,h]);h=cast(grid,x,z,y,h-1e-5);}
+    }
+    const floor=this.level(x,z);
+    let feet=y<floor?floor+.08:y;
+    spans.sort((a,b)=>a[0]-b[0]);
+    for(const [lo,hi] of spans) {
+      if(lo>=feet+body) break;
+      if(hi>feet+1e-6) feet=hi+.08;
+    }
+    return Math.min(feet,520);
   }
 }
 
@@ -911,6 +1003,7 @@ export class Walker {
     this.grounded=true;this.stride=0;
     this.crouching=false;
     this.flying=false;
+    this.flightCollision=true;
     this.bodyHeight=body;
     this.eyeHeight=1.56;
     this.sprinting=false;
@@ -1135,6 +1228,7 @@ export class Walker {
     this.crouching=false;
     this.bodyHeight=body;
     this.flying=true;
+    this.flightCollision=true;
     this.grounded=false;
     this.freeFall=false;
     this.vy=0;
@@ -1149,8 +1243,18 @@ export class Walker {
     }
     this.support=this.y;
   }
+  toggleFlightCollision() {
+    if(!this.flying) return false;
+    this.flightCollision=!this.flightCollision;
+    if(!this.flightCollision) return false;
+    const y=this.ground.safeFlightHeight(this.x,this.y,this.z);
+    if(y<=this.y) return false;
+    this.support=this.viewY=this.y=y;
+    return true;
+  }
   stopFlight() {
     if(!this.flying) return null;
+    if(!this.flightCollision) this.toggleFlightCollision();
     const spot=this.ground.findLandingSpot(this.x,this.y,this.z);
     this.flying=false;
     this.x=spot.x; this.z=spot.z; this.y=spot.y;
@@ -1202,10 +1306,11 @@ export class Walker {
     }
     return this.jump()?'jump':null;
   }
-  // 严格遵守全校模型碰撞的 3D 飞行移动（禁止穿墙、穿屋顶、穿楼板、出地图边界）
+  // 两种飞行状态共用地图外沿，穿透状态不再查询实体。
   flightBlockedXZ(x,z,y,ox,oz) {
     const g=this.ground;
     if(!inside(x,z,g.boundary)) return true;
+    if(!this.flightCollision) return false;
     // 1. 严格 2D 建筑墙体/护栏/阻挡体碰撞（free=false 全面生效）
     if(g.hit(x,z,y+.06,radius,body-.08,false)) return true;
     // 2. 精确 3D 实体网格胶囊探测（在脚踝、腰腹、头部 3 层高度检测移动线段及外扩安全半径）
@@ -1262,6 +1367,11 @@ export class Walker {
         movedH+=Math.hypot(this.x-ox,this.z-oz);
       }
 
+      if(!this.flightCollision) {
+        this.y=Math.min(520,this.y+my);
+        if(this.y>=520 && this.vy>0) this.vy=0;
+        continue;
+      }
       // 2) 垂直碰撞：上升不得顶穿屋檐/楼板，下降不得钻入屋顶/地面/模型
       if(my>1e-6) {
         const headStart=this.y+body-.16;
@@ -1379,3 +1489,5 @@ export class Walker {
     this.landImpact=Math.max(0,this.landImpact-dt*3.8);
   }
 }
+
+

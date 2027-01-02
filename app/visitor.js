@@ -1,5 +1,12 @@
+/*!
+ * 云上贵高 · Cloud GuiGao
+ * 原创项目主创 / Project Leads: ZYJ & YJY
+ * 项目主页: https://guigao.pages.dev/
+ * 初始开发年份: 2026
+ */
 import * as T from 'three';
-import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js';
+import {loadOutfitAsset as loadOutfitGLB} from './verified-glb.js';
+import {clone as cloneSkeleton} from '../vendor/utils/SkeletonUtils.js';
 import {mergeGeometries} from '../vendor/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from '../vendor/geometries/RoundedBoxGeometry.js';
 
@@ -15,15 +22,60 @@ export const OUTFITS=[
   {id:'summer',name:'橙红夏装',short:'橙红夏装',tag:'盛夏活力',accent:'#e86a48',
    desc:'活力橙红短袖配靛蓝长裤与米白网球鞋，轻盈透气的夏季造型',url:'./app/characters/03_summer.glb'},
   {id:'xiaonaiwa',name:'小奶蛙',short:'小奶蛙',tag:'趣味动作',accent:'#f6d995',
-   desc:'奶黄色的小伙伴。停下脚步，挥挥手、伸个懒腰，或坐下来晃晃腿。',url:'./app/characters/06_xiaonaiwa.glb'}
+   desc:'奶黄色的小伙伴。停下脚步，挥挥手、伸个懒腰，或坐下来晃晃腿。',url:'./app/characters/06_xiaonaiwa.glb'},
+  {id:'girl_1',name:'高马尾女生',short:'高马尾女生',tag:'贵高校服',accent:'#b3d2f6',
+   desc:'高马尾配浅蓝短袖校服，深色运动裤和白色运动鞋。身高 1.66 米。',
+   url:'./app/characters/07_girl_1.glb',previewUrl:'./app/characters/07_girl_1_preview.glb'},
+  {id:'man_1',name:'半框眼镜男生',short:'眼镜男生',tag:'贵高校服',accent:'#38577e',
+   desc:'黑色短发配半框眼镜，浅蓝翻领校服搭配深色运动裤。身高 1.75 米。',
+   url:'./app/characters/08_man_1.glb',previewUrl:'./app/characters/08_man_1_preview.glb'}
 ];
 
-const _gltfLoader=new GLTFLoader();
-const _outfitCache=new Map();
+// SkeletonUtils 只复制骨架，GLTF 的原材质和贴图仍由资产缓存持有。
+// 同一实例内保持共享关系；角色之间只共享几何和纹理，绝不共享上色钩子。
+const ownedScenes=new WeakSet();
+function instantiateScene(source) {
+  const scene=cloneSkeleton(source),materials=new Map();
+  const own=m=>{
+    if(!m) return m;
+    if(!materials.has(m)) materials.set(m,m.clone());
+    return materials.get(m);
+  };
+  scene.traverse(obj=>{
+    if(obj.material) obj.material=Array.isArray(obj.material)?obj.material.map(own):own(obj.material);
+  });
+  ownedScenes.add(scene);
+  return scene;
+}
+
+function releaseInstance(scene) {
+  if(!ownedScenes.delete(scene)) return;
+  scene.removeFromParent();
+  const materials=new Set(),skeletons=new Set();
+  scene.traverse(o=>{
+    if(o.material) for(const m of Array.isArray(o.material)?o.material:[o.material]) if(m) materials.add(m);
+    if(o.isSkinnedMesh) skeletons.add(o.skeleton);
+  });
+  for(const m of materials) m.dispose();
+  for(const skeleton of skeletons) skeleton.dispose();
+}
+
+export function createOutfitPreview(gltf) {
+  const scene=instantiateScene(gltf.scene);
+  try {
+    tuneCharacterMaterials(scene);
+    return scene;
+  } catch(error) {
+    releaseInstance(scene);
+    throw error;
+  }
+}
+export function disposeOutfitPreview(scene) { releaseInstance(scene); }
 
 // transformed 已经由蒙皮矩阵变形，袖口、手和鞋在各自的位置取光。
 function lightCharacter(m, field, skin, cloth) {
-  m.customProgramCacheKey=()=> 'visitor-'+!!field+'-'+skin+'-'+cloth;
+  // 只有着色器源码的变体进入缓存键，uniform 值由各自材质上传。
+  m.customProgramCacheKey=()=> 'visitor-731-'+!!field+'-'+skin+'-'+cloth;
   m.onBeforeCompile=s=>{
     if(field) {
       Object.assign(s.uniforms,field);
@@ -100,10 +152,15 @@ export function tuneCharacterMaterials(root,field=null) {
         m.map.anisotropy=4;
       }
       const isEye=/瞳|眼/.test(name);
-      const isMetal=/五金|表盘|贝壳扣|表带/.test(name);
-      const isSkin=/肤色/.test(name);
-      const isHair=/发|眉|睫/.test(name);
-      if(/软胶|唇 •|眼 •/.test(name)) {
+      const isMetal=/五金|表盘|贝壳扣|表带|^(Frame|Wire)$/.test(name);
+      const isSkin=/肤色|^(Skin|Warm|Ear|Original face|Face)$/.test(name);
+      const isHair=/发|眉|睫|^(Hair|Hair core|Hair light|Top|Shadow)$/.test(name);
+      if(name==='Glass'||name==='Pad') {
+        // 保留半框眼镜的透光度和粗糙度，避免透明镜片遮挡面部。
+        m.depthWrite=false;
+        m.envMapIntensity=.28;
+        obj.castShadow=false;
+      } else if(/软胶|唇 •|眼 •/.test(name)) {
         // 保留奶蛙 ORM 粗糙度和角膜的透明涂层。
         m.envMapIntensity=isEye?.65:.32;
       } else if(isEye) {
@@ -129,7 +186,7 @@ export function tuneCharacterMaterials(root,field=null) {
         if('envMapIntensity' in m) m.envMapIntensity=.16;
         if('roughness' in m) m.roughness=Math.max(m.roughness,.88);
       }
-      const cloth=/长裤|斜纹/.test(name);
+      const cloth=/长裤|斜纹|^(Sports|Trousers)$/.test(name);
       if(field||isSkin||cloth) lightCharacter(m,field,isSkin,cloth);
       m.needsUpdate=true;
     }
@@ -193,13 +250,6 @@ function sampleGait(u, jogW, sprintW) {
     reach:s('reach'), lift:s('lift'), foot:s('foot'),
     arm:s('arm'), elbow:s('elbow'), bob:s('bob')
   };
-}
-
-function loadOutfitGLB(url) {
-  if(!_outfitCache.has(url)) {
-    _outfitCache.set(url,_gltfLoader.loadAsync(url));
-  }
-  return _outfitCache.get(url);
 }
 
 // ---------------- 离线程序化 PBR 微质感贴图（零外联，内存缓存） ----------------
@@ -293,7 +343,8 @@ function buildMaterials() {
 }
 
 // 写实成人/高中生比例角色（总高 ~1.69 m，1:7.6 头身比，光滑法线解剖放样 + 完整人体生物力学关节链）
-export function visitor() {
+export function visitor(options={}) {
+  const remote=!!options.remote;
   // 低饱和素雅校服配色（米白外套 + 深藏青肩拼与长裤 + 灰青细镶边 + 自然肤色）
   const jacket=0xe7eaee, jacketShade=0xd7dde5, navy=0x1e324e, navyDark=0x162439, accent=0x2d6e78;
   const shirt=0xf3f5f7, pants=0x1b2636, pantsShade=0x141d2a, seamCol=0xc8d0dc;
@@ -766,7 +817,37 @@ export function visitor() {
   const target=new T.WebGLRenderTarget(512,512,{depthTexture:depth});
   const depthMat=new T.MeshDepthMaterial({colorWrite:false});
   const keyCam=new T.OrthographicCamera(-1.25,1.25,1.25,-1.25,.1,5);
-  const field={figureDepth:{value:depth},figureVP:{value:new T.Matrix4()}};
+  // 每个角色独立的比较深度贴图、矩阵和 uniform 容器。只读校园灯光图可共享。
+  const field={
+    figureDepth:{value:depth},figureVP:{value:new T.Matrix4()},
+    fixtureMap:{value:null},lightingMap:{value:null},
+    sunDir:{value:new T.Vector3()},moonDir:{value:new T.Vector3()},
+    night:{value:0},dusk:{value:0},rain:{value:0},lampGlow:{value:0}
+  };
+  const scalars=['night','dusk','rain','lampGlow'];
+  let lighting=null,lightError=null,depthReady=false;
+  function copyLight() {
+    field.fixtureMap.value=lighting.fixtureMap.value;
+    field.lightingMap.value=lighting.lightingMap.value;
+    field.sunDir.value.copy(lighting.sunDir.value);
+    field.moonDir.value.copy(lighting.moonDir.value);
+    for(const k of scalars) field[k].value=lighting[k].value;
+  }
+  function connectLight(uniforms) {
+    if(!uniforms?.fixtureMap?.value?.isData3DTexture || !uniforms.lightingMap?.value?.isTexture ||
+       !uniforms.sunDir?.value?.isVector3 || !uniforms.moonDir?.value?.isVector3 ||
+       !scalars.every(k=>Number.isFinite(uniforms[k]?.value))) {
+      lightError='invalid-scene-light';
+      return false;
+    }
+    const first=!lighting;
+    lighting=uniforms;
+    copyLight();
+    // 启动时本地模型可能早于校园完成。完整接入后再启用含采样器的变体。
+    if(first && activeRig) tuneCharacterMaterials(activeRig.wrap,field);
+    lightError=null;
+    return true;
+  }
   const focus=new T.Vector3(),lightDir=new T.Vector3();
   const footprint=new T.PlaneGeometry(.32,.49).rotateX(-Math.PI/2);
   const feet=['Foot_L','Foot_R'].map(name=>{
@@ -781,7 +862,9 @@ export function visitor() {
     return o;
   });
   function updateLight(renderer,player) {
-    if(!model.visible||!activeRig)return;
+    drawPass++;
+    if(!model.visible||!activeRig||!lighting)return;
+    copyLight();
     model.updateMatrixWorld(true);
     const {bones,ankleH}=activeRig;
     const pivot=activeRig.mixer?_eA.setFromQuaternion(bones.Hips.quaternion,'YXZ').y:0;
@@ -812,19 +895,51 @@ export function visitor() {
     keyCam.lookAt(focus);
     keyCam.updateMatrixWorld();
     field.figureVP.value.multiplyMatrices(keyCam.projectionMatrix,keyCam.matrixWorldInverse);
-    const old=renderer.getRenderTarget();
-    glbRoot.overrideMaterial=depthMat;
-    renderer.setRenderTarget(target);
-    renderer.render(glbRoot,keyCam);
-    renderer.setRenderTarget(old);
-    glbRoot.overrideMaterial=null;
+    const old=renderer.getRenderTarget(),override=glbRoot.overrideMaterial;
+    try {
+      glbRoot.overrideMaterial=depthMat;
+      renderer.setRenderTarget(target);
+      renderer.render(glbRoot,keyCam);
+      depthReady=true;
+    } catch(error) {
+      depthReady=false;
+      lightError='depth-pass-failed';
+      throw error;
+    } finally {
+      glbRoot.overrideMaterial=override;
+      renderer.setRenderTarget(old);
+    }
   }
 
+  let activeRig=null,currentOutfitId=null,pending=null,disposed=false,lastError=null;
 
-  const rigPool=new Map();
-  let activeRig=null;
-  let currentOutfitId='uniform';
-  let loadSeq=0;
+  // 仅统计主相机提交过的身体网格，排除名牌、道具、镜面与自影深度通道。
+  let observedCamera=null,drawPass=0;
+  const drawn=new WeakMap();
+  function observeMesh(o) {
+    if(!o.isMesh) return;
+    o.onAfterRender=(_renderer,_scene,camera)=>{
+      if(camera===observedCamera) drawn.set(o,drawPass);
+    };
+  }
+  function observeCamera(camera) {
+    observedCamera=camera;
+    procRoot.traverse(observeMesh);
+    activeRig?.wrap.traverse(observeMesh);
+  }
+  function diagnostics() {
+    const body=activeRig?.wrap||procRoot;
+    let visibleMeshes=0,submittedMeshes=0;
+    if(model.visible && (!activeRig||glbRoot.visible)) body.traverseVisible(o=>{
+      if(!o.isMesh) return;
+      const materials=Array.isArray(o.material)?o.material:[o.material];
+      if(!materials.some(m=>m?.visible && (!m.transparent||m.opacity>0))) return;
+      visibleMeshes++;
+      if(drawn.get(o)===drawPass) submittedMeshes++;
+    });
+    return {outfit:currentOutfitId,pending:pending?.id??null,rig:!!activeRig,visible:model.visible,
+      visibleMeshes,submittedMeshes,depthReady,lightReady:!!lighting&&!lightError,error:lastError,lightError};
+  }
 
   // 预分配临时向量与四元数（零每帧 GC 抖动）
   const _vA=new T.Vector3(), _vB=new T.Vector3(), _vC=new T.Vector3(), _vD=new T.Vector3();
@@ -952,11 +1067,19 @@ export function visitor() {
     wrap.add(root);
 
     const bones={};
-    tuneCharacterMaterials(root,field);
+    tuneCharacterMaterials(root,lighting?field:null);
     root.traverse(obj=>{
-      if(obj.isBone) bones[obj.name]=obj;
+      if(!obj.isBone) return;
+      // GLTFLoader 会移除节点名中的点，从原名将 Thigh.L 等映射为动作系统的 Thigh_L。
+      const name=(obj.userData.name||obj.name).replace(/\.([LR])$/, '_$1');
+      bones[name]=obj;
     });
 
+    // 两套新骨架在 Hips 上方多一层带轴向旋转的静态 Root。
+    // 保持绑定姿势的世界变换，让骨盆位移继续使用原动作系统的 Y 向上坐标。
+    if(bones.Root && bones.Hips.parent===bones.Root) {
+      bones.Root.parent.attach(bones.Hips);
+    }
     wrap.updateMatrixWorld(true);
     const wPos=b=>b.getWorldPosition(new T.Vector3());
     const wQuat=b=>b.getWorldQuaternion(new T.Quaternion());
@@ -968,6 +1091,22 @@ export function visitor() {
       b.userData.restModelInvQ=rq.clone().invert();
     }
 
+    // 统一使用已映射的骨骼表。握点存于右手局部空间，随手腕一起转动。
+    const middle=bones['Middle.01_R'];
+    const gripOffset=middle
+      ? new T.Vector3(-.024,middle.position.y*.79,0)
+      : new T.Vector3(0,-.074,0).applyQuaternion(bones.Hand_R.userData.restModelInvQ);
+    const fingers=[], fingersL=[];
+    if(middle) {
+      for(const digit of ['Index','Middle','Ring','Little']) {
+        for(const [i,bend] of [.60,.57,.43].entries()) {
+          const joint=bones[digit+'.0'+(i+1)+'_R'];
+          if(joint) fingers.push({joint,bend});
+          const jointL=bones[digit+'.0'+(i+1)+'_L'];
+          if(jointL) fingersL.push({joint:jointL,bend:-bend});
+        }
+      }
+    }
     const pHips=wPos(bones.Hips);
     const pTL=wPos(bones.Thigh_L), pSL=wPos(bones.Shin_L), pFL=wPos(bones.Foot_L);
     const pTR=wPos(bones.Thigh_R), pSR=wPos(bones.Shin_R), pFR=wPos(bones.Foot_R);
@@ -978,7 +1117,7 @@ export function visitor() {
       b.userData.downRestQ=new T.Quaternion().setFromUnitVectors(axis,down).multiply(b.userData.restModelQ);
     }
     return {
-      wrap,bones,
+      wrap,bones,gripOffset,fingers,fingersL,
       hipsRestY:pHips.y,
       hipOffL:pTL.clone().sub(pHips),
       hipOffR:pTR.clone().sub(pHips),
@@ -991,9 +1130,10 @@ export function visitor() {
   }
 
   function prepareFrog({scene:wrap,animations}) {
-    tuneCharacterMaterials(wrap,field);
+    tuneCharacterMaterials(wrap,lighting?field:null);
     const bones={};
     wrap.traverse(o=>{if(o.isBone) bones[o.name]=o;});
+    if(!bones.Hips||!bones.Foot_R||!bones.Foot_L||!bones.Forearm_R) throw Error('角色骨骼数据不完整');
     const mixer=new T.AnimationMixer(wrap);
     const clips=Object.fromEntries(animations.map(c=>[c.name,mixer.clipAction(c)]));
     clips.idle.play();
@@ -1043,40 +1183,114 @@ export function visitor() {
     if(rig.gesture&&!rig.gesture.isRunning()) rig.gesture=null;
   }
 
-  async function setOutfit(id) {
-    const spec=OUTFITS.find(o=>o.id===id)||OUTFITS[0];
-    currentOutfitId=spec.id;
-    try{localStorage.setItem('guigao_outfit',spec.id);}catch{}
-    const seq=++loadSeq;
-    let rig=rigPool.get(spec.id);
-    if(!rig) {
-      const gltf=await loadOutfitGLB(spec.url);
-      if(seq!==loadSeq) return spec;
-      rig=spec.id==='xiaonaiwa'?prepareFrog(gltf):prepareRig(gltf);
-      rigPool.set(spec.id,rig);
-      glbRoot.add(rig.wrap);
+  function buildRig(gltf,frog) {
+    const scene=instantiateScene(gltf.scene);
+    try {
+      let hasBody=false;
+      scene.traverseVisible(o=>{ if(o.isSkinnedMesh&&o.geometry?.attributes?.position?.count) hasBody=true; });
+      if(!hasBody) throw Error('角色模型缺少可用的蒙皮网格');
+      const copy={scene,animations:gltf.animations};
+      const rig=frog?prepareFrog(copy):prepareRig(copy);
+      if(observedCamera) scene.traverse(observeMesh);
+      rig.dispose=()=>{
+        rig.wrap.removeFromParent();
+        rig.mixer?.stopAllAction();
+        rig.mixer?.uncacheRoot(rig.wrap);
+        releaseInstance(scene);
+      };
+      return rig;
+    } catch(error) {
+      releaseInstance(scene);
+      throw error;
     }
-    if(seq!==loadSeq) return spec;
-    for(const [k,r] of rigPool.entries()) r.wrap.visible=(k===spec.id);
-    if(activeRig?.mixer && activeRig!==rig) {
-      for(const action of activeRig.gestures) action.stop().setEffectiveWeight(0);
-      activeRig.gesture=null;
+  }
+  function cancelOutfit() {
+    const old=pending;
+    pending=null;
+    old?.controller.abort();
+  }
+  const cancelled=()=>new DOMException('造型请求已取消','AbortError');
+  async function setOutfit(id,{signal,onProgress}={}) {
+    if(disposed || signal?.aborted) throw cancelled();
+    const spec=OUTFITS.find(o=>o.id===id);
+    if(!spec) throw new Error('未知造型');
+    cancelOutfit();
+    lastError=null;
+    if(activeRig && currentOutfitId===spec.id) return spec;
+    const job={id:spec.id,controller:new AbortController()};
+    pending=job;
+    const live=()=>pending===job&&!disposed&&!job.controller.signal.aborted;
+    const abort=()=>{if(live()) cancelOutfit();};
+    signal?.addEventListener('abort',abort,{once:true});
+    let stage='asset',next=null;
+    try {
+      const gltf=await loadOutfitGLB(spec.url,{
+        priority:remote?1:0,signal:job.controller.signal,
+        onProgress:onProgress?(e=>{if(live()) onProgress(e);}):undefined
+      });
+      if(!live()) throw cancelled();
+      stage='rig';
+      next=buildRig(gltf,spec.id==='xiaonaiwa');
+      if(!live()) throw cancelled();
+      // 完整新骨架准备好后同步提交。当前帧始终保留旧身体或程序化保底。
+      const previous=activeRig;
+      glbRoot.add(next.wrap);
+      activeRig=next;
+      depthReady=false;
+      currentOutfitId=spec.id;
+      pending=null;
+      procRoot.visible=false;
+      for(const foot of feet) {
+        foot.rotation.y=0;
+        foot.scale.set(next.mixer?1.8:1,1,next.mixer?1.36:1);
+      }
+      if(!remote) try{localStorage.setItem('guigao_outfit',spec.id);}catch{}
+      try{previous?.dispose();}catch{lastError='release-failed';}
+      return spec;
+    } catch(error) {
+      if(next && next!==activeRig) next.dispose();
+      if(!live()) throw cancelled();
+      lastError=stage+'-failed';
+      throw error;
+    } finally {
+      signal?.removeEventListener('abort',abort);
+      if(pending===job) pending=null;
     }
-    activeRig=rig;
-    for(const foot of feet) {
-      foot.rotation.y=0;
-      foot.scale.set(rig.mixer?1.8:1,1,rig.mixer?1.36:1);
-    }
-    procRoot.visible=false;
-    return spec;
   }
 
-  // 自动载入上次选中的造型（默认蓝白校服外套）
-  try{
-    const saved=localStorage.getItem('guigao_outfit');
-    if(saved && OUTFITS.some(o=>o.id===saved)) currentOutfitId=saved;
-  }catch{}
-  setOutfit(currentOutfitId).catch(err=>console.warn('Character GLB load fallback:',err));
+  function disposeRemote() {
+    if(!remote||disposed) return;
+    disposed=true;
+    cancelOutfit();
+    model.removeFromParent();
+    activeRig?.dispose();
+    activeRig=null;
+    lighting=null;
+    observedCamera=null;
+    target.dispose();
+    depthMat.dispose();
+    // 只回收 visitor 自建的模型与贴图。挂在 model 上的名牌和雪球由联机层释放。
+    const geometries=new Set(),materials=new Set([puffMat,...Object.values(mats)]),textures=new Set();
+    for(const root of [procRoot,boardPivot,puffGroup,...feet]) root.traverse(o=>{
+      if(o.geometry) geometries.add(o.geometry);
+      if(o.material) for(const m of Array.isArray(o.material)?o.material:[o.material]) materials.add(m);
+    });
+    for(const g of geometries) g.dispose();
+    for(const m of materials) {
+      if(m.bumpMap) textures.add(m.bumpMap);
+      m.dispose();
+    }
+    for(const t of textures) t.dispose();
+  }
+
+  let saved=options.outfit;
+  if(!remote && !saved) try{saved=localStorage.getItem('guigao_outfit');}catch{}
+  const initialOutfit=OUTFITS.find(o=>o.id===saved)||OUTFITS[0];
+  const initialReady=setOutfit(initialOutfit.id,{onProgress:options.onProgress,signal:options.signal});
+  // 等待方仍会收到原始拒绝；独立使用 visitor 时也可查询 diagnostics 并重试。
+  initialReady.catch(error=>{
+    if(!disposed&&!pending&&!currentOutfitId&&error?.name!=='AbortError') lastError??='initial-failed';
+  });
 
   // ==================== 驱动高精骨骼人物的全身动画状态机 ====================
   function poseRig(rig,p,speed,time,dt,reset,boardState) {
@@ -1273,6 +1487,182 @@ export function visitor() {
       groundStep(g,side,rig.ankleH,.112,isLeft?.11:.092);
       solveRigLegIK(rig,isLeft,pelvisQ,pelvisPos,stepAnkle,stepPole,soleQ);
     }
+
+    // 4. NBA 2K 写实 GLB 骨骼篮球姿态（精确前臂旋前/旋后使手掌平压/包住篮球 + 上篮/暴扣专属动作！）
+    const bb=p.bball;
+    if(bb) {
+      const dribSide=bb.handSide||1;
+      const dribUA=dribSide>0?B.UpperArm_R:B.UpperArm_L;
+      const dribFA=dribSide>0?B.Forearm_R:B.Forearm_L;
+      const dribHA=dribSide>0?B.Hand_R:B.Hand_L;
+      const offUA=dribSide>0?B.UpperArm_L:B.UpperArm_R;
+      const offFA=dribSide>0?B.Forearm_L:B.Forearm_R;
+      const offHA=dribSide>0?B.Hand_L:B.Hand_R;
+
+      // 持球/投篮/上篮/扣篮时让十指自然微曲张开，贴合篮球弧面包球
+      if(bb.holding || bb.charging || bb.pump || bb.dunk || bb.layup) {
+        const cupScale=bb.dunk?.55:.38;
+        for(const {joint,bend} of rig.fingers) {
+          joint.quaternion.copy(joint.userData.restLocalQ);
+          joint.rotateZ(bend*cupScale);
+        }
+        for(const {joint,bend} of rig.fingersL||[]) {
+          joint.quaternion.copy(joint.userData.restLocalQ);
+          joint.rotateZ(bend*cupScale);
+        }
+        rig.gripping=true;
+      }
+
+      if(bb.dunk) {
+        // 战斧暴扣：单腿屈膝凌空腾跃，右手高举抓球蓄力劈扣砸筐！
+        const u=T.MathUtils.clamp(bb.dunkProgress||0,0,1);
+        const slam=T.MathUtils.smoothstep(u,.58,.86);
+        setBoneDelta(B.Spine,-.18+.32*slam,-.12,0);
+        setBoneDelta(B.Chest,-.20+.34*slam,-.24,0);
+        setBoneDelta(B.UpperArm_R,2.75-1.35*slam,-.12,.14);
+        setBoneDelta(B.Forearm_R,.32+.28*(1-slam),1.35,0);
+        setBoneDelta(B.Hand_R,.28-1.08*slam,.18,0);
+        setBoneDelta(B.UpperArm_L,.48,.22,-.62);
+        setBoneDelta(B.Forearm_L,.68,-.8,0);
+        setBoneDelta(B.Thigh_R,.95,-.05,.06);
+        setBoneDelta(B.Shin_R,-1.35,0,0);
+        setBoneDelta(B.Thigh_L,-.25,.05,-.06);
+        setBoneDelta(B.Shin_L,-.55,0,0);
+      } else if(bb.layup) {
+        // 2K 三步飞身上篮 / 欧洲步上篮（Euro-Step / Finger Roll）
+        const u=T.MathUtils.clamp(bb.layupProgress||0,0,1);
+        const ext=T.MathUtils.smoothstep(u,.20,.76);
+        const sway=bb.euro?Math.sin(u*Math.PI*2)*.26:0;
+        setBoneDelta(B.Spine,-.10,sway*.5,sway);
+        setBoneDelta(B.Chest,-.12,-.16+sway*.6,.08+sway);
+        setBoneDelta(B.UpperArm_R,1.65+ext*.92,-.12,.06);
+        setBoneDelta(B.Forearm_R,.92-ext*.72,-1.38,0);
+        setBoneDelta(B.Hand_R,.45-ext*.58,-.12,0);
+        setBoneDelta(B.UpperArm_L,.78,.28,-.36);
+        setBoneDelta(B.Forearm_L,.95,-.45,0);
+        setBoneDelta(B.Thigh_R,1.12,-.04,.04);
+        setBoneDelta(B.Shin_R,-1.48,0,0);
+        setBoneDelta(B.Thigh_L,-.18,.04,-.04);
+        setBoneDelta(B.Shin_L,-.28,0,0);
+      } else if(bb.charging || bb.pump) {
+        // 2K 标准双手包球跳投 / 后撤步后仰跳投 / 假动作
+        const u=bb.pump?Math.sin(T.MathUtils.clamp(bb.pumpU||.5,0,1)*Math.PI)*.82:T.MathUtils.clamp(bb.chargeVal*1.25,.18,1);
+        const fade=bb.stepback?.26*u:0;
+        setBoneDelta(B.Spine,-.06*(1-u)+fade,-.06,0);
+        setBoneDelta(B.Chest,-.05*(1-u)+fade,-.10,0);
+        setBoneDelta(B.UpperArm_R,.82+u*1.08,-.14,-.22);
+        setBoneDelta(B.Forearm_R,1.52-u*.42,-1.45,-.12);
+        setBoneDelta(B.Hand_R,-.42-.24*u,-.12,0);
+        setBoneDelta(B.UpperArm_L,.80+u*1.02,.28,.30);
+        setBoneDelta(B.Forearm_L,1.44-u*.38,-.22,.16);
+        setBoneDelta(B.Hand_L,.08,.12,0);
+        if(bb.stepback && !p.grounded) {
+          setBoneDelta(B.Thigh_R,.48,0,.04);setBoneDelta(B.Shin_R,-.32,0,0);
+          setBoneDelta(B.Thigh_L,.38,0,-.04);setBoneDelta(B.Shin_L,-.44,0,0);
+        }
+      } else if(bb.followThrough) {
+        // 出手后经典 NBA 鹅颈压腕跟随手型（掌心朝下向前压腕）
+        setBoneDelta(B.UpperArm_R,2.08,-.08,-.12);
+        setBoneDelta(B.Forearm_R,.18,1.42,0);
+        setBoneDelta(B.Hand_R,-.92,0,0);
+        setBoneDelta(B.UpperArm_L,1.62,.18,.18);
+        setBoneDelta(B.Forearm_L,.38,-.25,0);
+        setBoneDelta(B.Hand_L,-.10,0,0);
+      } else if(bb.block) {
+        setBoneDelta(B.UpperArm_R,2.78,-.06,.12);
+        setBoneDelta(B.Forearm_R,.10,1.35,0);
+        setBoneDelta(B.UpperArm_L,2.70,.06,-.12);
+        setBoneDelta(B.Forearm_L,.12,-1.35,0);
+      } else if(bb.steal) {
+        setBoneDelta(B.Spine,-.16,.14,0);
+        setBoneDelta(B.Chest,-.16,.24,0);
+        setBoneDelta(B.UpperArm_R,1.28,-.22,-.08);
+        setBoneDelta(B.Forearm_R,.26,1.25,0);
+        setBoneDelta(B.Hand_R,-.32,0,0);
+        setBoneDelta(B.UpperArm_L,.32,.14,-.46);
+        setBoneDelta(B.Forearm_L,.62,0,0);
+      } else if(bb.defending) {
+        B.Hips.position.y-=.11;
+        setBoneDelta(B.Spine,-.14,0,0);
+        setBoneDelta(B.Chest,-.12,0,0);
+        setBoneDelta(B.UpperArm_R,.62,-.18,.74);
+        setBoneDelta(B.Forearm_R,.68,1.15,0);
+        setBoneDelta(B.Hand_R,.18,0,0);
+        setBoneDelta(B.UpperArm_L,.62,.18,-.74);
+        setBoneDelta(B.Forearm_L,.68,-1.15,0);
+        setBoneDelta(B.Hand_L,.18,0,0);
+      } else if(bb.holding) {
+        // 持球运球：前臂旋前 (ry = dribSide * 1.45) 使掌心完全平平朝下盖在篮球顶部拍打！
+        const w=bb.dribbleU??0;
+        const press=Math.sin(w*Math.PI); // 0=贴掌迎球, 0.5=发力下压最深
+        setBoneDelta(B.Spine,-.09-moveW*.04,dribSide*.06,0);
+        setBoneDelta(B.Chest,-.08-moveW*.04,dribSide*.08,0);
+        if(bb.moveKind==='behind') {
+          // 背后运球急停回拉：重心压低、手臂绕向腰后拍球换手
+          const cu=T.MathUtils.clamp(bb.moveU||0,0,1);
+          const dip=Math.sin(cu*Math.PI);
+          B.Hips.position.y-=.12*dip;
+          setBoneDelta(B.Spine,-.18*dip,dribSide*.28*dip,0);
+          setBoneDelta(B.Chest,-.16*dip,dribSide*.36*dip,0);
+          setBoneDelta(offUA,-.42*dip,-dribSide*.22,-dribSide*.26);
+          setBoneDelta(offFA,1.25,-dribSide*1.35,0);
+          setBoneDelta(dribUA,.52,.18*dribSide,dribSide*.26);
+          setBoneDelta(dribFA,1.15,dribSide*1.42,0);
+        } else if(bb.moveKind==='spin') {
+          // 360° 背转身过人：紧贴护球低重心高速旋转
+          const cu=T.MathUtils.clamp(bb.moveU||0,0,1);
+          B.Hips.position.y-=.10*Math.sin(cu*Math.PI);
+          setBoneDelta(B.Spine,-.14,0,0);
+          setBoneDelta(B.Chest,-.14,-dribSide*.25,0);
+          setBoneDelta(dribUA,.68,-dribSide*.25,dribSide*.22);
+          setBoneDelta(dribFA,1.35,dribSide*1.42,0);
+          setBoneDelta(offUA,.56,dribSide*.32,-dribSide*.42);
+          setBoneDelta(offFA,1.12,0,0);
+        } else if(bb.moveKind==='cross') {
+          // 体前大幅度变向过人（Killer Crossover）：先沉肩虚晃再猛烈横向切步
+          const cu=T.MathUtils.clamp(bb.moveU||0,0,1);
+          const dip=Math.sin(cu*Math.PI);
+          const jab=cu<.35?-1:1;
+          B.Hips.position.y-=.14*dip;
+          setBoneDelta(B.Spine,-.22*dip,dribSide*jab*.24*dip,-dribSide*jab*.16*dip);
+          setBoneDelta(B.Chest,-.20*dip,dribSide*jab*.32*dip,-dribSide*jab*.14*dip);
+          setBoneDelta(dribUA,.72+.36*dip,-dribSide*.32,-dribSide*.18);
+          setBoneDelta(dribFA,1.18-.44*dip,dribSide*1.45,0);
+          setBoneDelta(dribHA,-.45*dip,0,0);
+          setBoneDelta(offUA,.76+.28*dip,dribSide*.32,dribSide*.18);
+          setBoneDelta(offFA,1.12-.28*dip,-dribSide*1.45,0);
+          setBoneDelta(offHA,-.22*dip,0,0);
+        } else {
+          setBoneDelta(dribUA,.50+.24*press,-dribSide*.06,dribSide*.18);
+          setBoneDelta(dribFA,1.32-.68*press,dribSide*1.45,0);
+          setBoneDelta(dribHA,.18-.65*press,0,0);
+          // 非运球护球手：自然微屈张掌护球
+          setBoneDelta(offUA,.44+.12*moveW,dribSide*.18,-dribSide*.36);
+          setBoneDelta(offFA,1.02,-dribSide*.95,0);
+          setBoneDelta(offHA,.05,0,0);
+        }
+      }
+    }
+  }
+
+  // 外部视角在本帧步态与后坐量确定后抬臂，再取实际掌心世界坐标。
+  const palmWorld=new T.Vector3();
+  function handGrip(pitch,recoil,wand) {
+    if(!activeRig || activeRig.mixer) return;
+    const {bones,gripOffset,fingers}=activeRig;
+    setBoneDelta(bones.UpperArm_R,.52+T.MathUtils.clamp(pitch,-.65,1)*.52-.10*recoil,0,.16);
+    setBoneDelta(bones.Forearm_R,1.04+.18*recoil,0,0);
+    setBoneDelta(bones.Hand_R,0,0,0);
+    palmWorld.copy(gripOffset);
+    if(fingers.length) {
+      if(wand) palmWorld.x+=.007;
+      for(const {joint,bend} of fingers) {
+        joint.quaternion.copy(joint.userData.restLocalQ);
+        joint.rotateZ(bend*(wand?1.35:1));
+      }
+      activeRig.gripping=true;
+    }
+    return bones.Hand_R.localToWorld(palmWorld);
   }
 
   // ==================== 生物力学驱动动画状态机 ====================
@@ -1284,23 +1674,50 @@ export function visitor() {
     model,
     OUTFITS,
     updateLight,
-    connectLight(uniforms) {
-      for(const k of ['fixtureMap','lightingMap','sunDir','moonDir','night','dusk','rain','lampGlow'])field[k]=uniforms[k];
-    },
+    connectLight,observeCamera,diagnostics,disposeRemote,
+    initialOutfit,initialReady,cancelOutfit,
+    get pendingOutfit(){return pending?.id??null;},
+    get readyRig(){return !!activeRig;},
     get currentOutfit(){return currentOutfitId;},
     get isFrog(){return !!activeRig?.mixer;},
     get frogAction(){return activeRig?.gesture?.getClip().name;},
+    handGrip,
+    getHandWorld(side=1,out=new T.Vector3()) {
+      model.updateMatrixWorld(true);
+      if(activeRig?.mixer) {
+        const bone=side>=0?activeRig.bones.Forearm_R:activeRig.bones.Forearm_L;
+        if(bone) return bone.localToWorld(out.set(0,.208,0));
+      }
+      if(activeRig && !activeRig.mixer) {
+        const bone=side>=0?activeRig.bones.Hand_R:activeRig.bones.Hand_L;
+        if(bone) {
+          if(side>=0) out.copy(activeRig.gripOffset);
+          else out.set(0,-.074,0).applyQuaternion(bone.userData.restModelInvQ);
+          return bone.localToWorld(out);
+        }
+      }
+      const limb=side>=0?sides[1]:sides[0];
+      if(limb?.wrist) return limb.wrist.localToWorld(out.set(0,-.055,0));
+      return out.copy(model.position).add(new T.Vector3(0,1.0,0));
+    },
     frogGrip() {
       // 奶蛙没有 Hand_R，握点取右前臂末端，不覆盖剪辑里的手臂旋转。
       return activeRig.bones.Forearm_R.localToWorld(new T.Vector3(0,.208,0));
     },
     playFrogAction(name) {
+      if(!activeRig?.mixer||!activeRig.clips[name])return;
       activeRig.gesture=activeRig.clips[name].reset().setEffectiveWeight(0).play();
     },
     setOutfit,
     loadOutfitGLB,
-    prepareRig,
+    prepareRig(gltf){return buildRig(gltf,false);},
     pose(p,heading,speed,time,dt,reset=false) {
+    // 松手或切换视角时恢复指节，持物时由 handGrip 在步态之后重新握紧。
+    if(activeRig?.gripping) {
+      for(const {joint} of activeRig.fingers) joint.quaternion.copy(joint.userData.restLocalQ);
+      for(const {joint} of activeRig.fingersL||[]) joint.quaternion.copy(joint.userData.restLocalQ);
+      activeRig.gripping=false;
+    }
     model.position.set(p.x,p.viewY,p.z);
     const a=1-Math.exp(-dt*14);
     const targetHeading=p.parkour?p.parkour.heading:heading;
@@ -1609,6 +2026,78 @@ export function visitor() {
       stepAnkle.y+=limb.floor;
       solveProcLegIK(limb,hips.quaternion,hips.position,stepAnkle,stepPole,soleQ);
       toe.rotation.x=Math.max(0,-g.foot)*moveW*.55;
+    }
+
+    // 4. NBA 2K 篮球姿态叠加（运球、变向、跳投蓄力、出手压腕跟随、暴扣、防守滑步、抢断、盖帽）
+    const bb=p.bball;
+    if(bb) {
+      const rightArm=sides[1], leftArm=sides[0];
+      const dribSide=bb.handSide||1;
+      const dribLimb=dribSide>0?rightArm:leftArm;
+      const offLimb=dribSide>0?leftArm:rightArm;
+      if(bb.dunk) {
+        hips.rotation.x-=.18;
+        chest.rotation.x-=.14;
+        rightArm.arm.rotation.set(2.55,-.12,.22);
+        rightArm.elbow.rotation.set(.18,0,0);
+        rightArm.wrist.rotation.set(-.35,0,0);
+        leftArm.arm.rotation.set(.45,.18,-.58);
+        leftArm.elbow.rotation.set(.62,0,0);
+      } else if(bb.charging || bb.pump) {
+        const u=bb.pump?.82:T.MathUtils.clamp(bb.chargeVal*1.25,.25,1);
+        hips.position.y-=.06*(1-u);
+        chest.rotation.x-=.08*u;
+        rightArm.arm.rotation.set(1.35+u*1.02,-.18,.12);
+        rightArm.elbow.rotation.set(1.55-u*.45,0,0);
+        rightArm.wrist.rotation.set(.52*u,0,0);
+        leftArm.arm.rotation.set(1.30+u*.92,.26,-.14);
+        leftArm.elbow.rotation.set(1.38-u*.38,0,0);
+        leftArm.wrist.rotation.set(.25*u,0,0);
+      } else if(bb.followThrough) {
+        rightArm.arm.rotation.set(2.15,-.10,.08);
+        rightArm.elbow.rotation.set(.14,0,0);
+        rightArm.wrist.rotation.set(-.72,0,0);
+        leftArm.arm.rotation.set(1.75,.18,-.16);
+        leftArm.elbow.rotation.set(.32,0,0);
+      } else if(bb.block) {
+        rightArm.arm.rotation.set(2.75,-.06,.16);
+        rightArm.elbow.rotation.set(.10,0,0);
+        leftArm.arm.rotation.set(2.68,.06,-.16);
+        leftArm.elbow.rotation.set(.12,0,0);
+      } else if(bb.steal) {
+        chest.rotation.x-=.18;
+        chest.rotation.y+=.22;
+        rightArm.arm.rotation.set(1.32,-.28,.18);
+        rightArm.elbow.rotation.set(.22,0,0);
+        leftArm.arm.rotation.set(.35,.16,-.42);
+        leftArm.elbow.rotation.set(.55,0,0);
+      } else if(bb.defending) {
+        // 2K 招牌 Intense-D 压低重心张臂滑步防守
+        hips.position.y-=.14;
+        hips.rotation.x-=.14;
+        chest.rotation.x-=.10;
+        for(const limb of sides) {
+          limb.arm.rotation.set(.68,-limb.side*.22,limb.side*.82);
+          limb.elbow.rotation.set(.74,0,0);
+          limb.wrist.rotation.set(.15,0,0);
+        }
+      } else if(bb.holding) {
+        const push=Math.abs(Math.sin(bb.dribblePhase||0));
+        hips.position.y-=.06;
+        chest.rotation.x-=.08;
+        if(bb.cross) {
+          dribLimb.arm.rotation.set(.95,-dribSide*.38,dribSide*.22);
+          dribLimb.elbow.rotation.set(1.12,0,0);
+          offLimb.arm.rotation.set(.85,dribSide*.28,-dribSide*.34);
+          offLimb.elbow.rotation.set(.95,0,0);
+        } else {
+          dribLimb.arm.rotation.set(.55+.42*(1-push),-dribSide*.12,dribSide*.28);
+          dribLimb.elbow.rotation.set(.62+.65*push,0,0);
+          dribLimb.wrist.rotation.set(-.35*(1-push),0,0);
+          offLimb.arm.rotation.set(.62,dribSide*.24,-dribSide*.42);
+          offLimb.elbow.rotation.set(.92,0,0);
+        }
+      }
     }
   }};
 }

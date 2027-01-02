@@ -484,14 +484,17 @@ export function createFireworks({scene,ground}) {
     else {
       dir.set(Math.sin(yaw),Math.tan(T.MathUtils.clamp(frame.pitch||0,-1.5,1.5))+(wand?.64:.17),-Math.cos(yaw)).normalize();
     }
-    if(frame.grip) api.grip.copy(frame.grip);
+    // 手臂已经按本帧后坐量摆好，握柄和枪口使用同一掌心锚点。
+    const palm=frame.handGrip?.(frame.pitch,api.recoil,wand);
+    if(palm) api.grip.copy(palm);
+    else if(frame.grip) api.grip.copy(frame.grip);
     else if(frame.camera) {
       frame.camera.updateWorldMatrix(true,false);
       api.grip.set(.185,-.158,-.42).applyMatrix4(frame.camera.matrixWorld);
     } else {
       api.grip.set(player.x+.28*Math.cos(yaw)+.33*Math.sin(yaw),player.y+1.21,player.z+.28*Math.sin(yaw)-.33*Math.cos(yaw));
     }
-    api.grip.addScaledVector(dir,-.05*api.recoil);
+    if(!palm) api.grip.addScaledVector(dir,-.05*api.recoil);
     obj.position.copy(api.grip);
     if(frame.orientation) obj.quaternion.copy(frame.orientation);
     else if(wand) obj.quaternion.setFromUnitVectors(up,dir);

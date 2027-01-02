@@ -1,19 +1,21 @@
 import * as T from 'three';
 import {createPost} from './post.js';
-import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js';
+import {loadStartup} from './startup.js';
 import {Ground,Walker} from './ground.js';
-import {assemble} from './campus.js';
+import {assemble,combine} from './campus.js';
 import {lighting,evalTimeOfDay,formatClock} from './light.js';
 import {createFireworks,FIREWORKS} from './fireworks.js';
 import {createSnow,SNOWMAN_OPTIONS} from './snow.js';
+import {createBasketball} from './basketball.js';
 import {createFPView} from './fpview.js';
-import {createDormSystem} from './dorm.js';
+import {createDormSystem,prepareDormNavigation} from './dorm.js';
 import {surroundings} from './district.js';
 import {lotusBeds} from './lotus.js';
 import {siteDetails,rainfall} from './weather.js';
 import {garden} from './garden.js';
 import {horizon,lakeSurface,cloudsTexture,skyEnvironment} from './sky.js';
-import {visitor,OUTFITS,tuneCharacterMaterials} from './visitor.js';
+import {visitor,OUTFITS,createOutfitPreview,disposeOutfitPreview} from './visitor.js';
+import {loadOutfitAsset as fetchWardrobeAsset,formatTransfer as describeWardrobeTransfer} from './verified-glb.js';
 import {icon} from './icons.js';
 import {directory} from './map.js';
 import {createPhotoSystem} from './photo.js';
@@ -36,20 +38,24 @@ const menuNotify=(message,ms=2600)=>{
   clearTimeout(menuNotify.timer);el.textContent=message;el.classList.add('show');
   menuNotify.timer=setTimeout(()=>el.classList.remove('show'),ms);
 };
-const progress=(n,text)=>{
-  const pct=Math.max(0,Math.min(100,Math.round(n)));
-  const bar=$('#readyBar'),label=$('#readyText'),pill=$('#readyPill');
-  if(bar) bar.style.width=pct+'%';
-  if(label) label.textContent=pct>=100?'校园地图资源已就绪 100%':`${text} ${pct}%`;
-  if(pill) {
-    pill.classList.toggle('ready',pct>=100);
-    pill.classList.toggle('loading',pct>0&&pct<100);
-    pill.classList.toggle('error',pct<=0);
+const progress=(pct,text,detail,failed=false,verified)=>{
+  const bar=$('#readyBar'),label=$('#readyText'),pill=$('#readyPill'),stats=$('#readyTransfer');
+  if(pct!==null)bar.style.width=pct+'%';
+  if(verified!==undefined)$('#readyVerified').textContent='已校验 '+(verified/1e6).toFixed(2)+' MB';
+  if(detail!==undefined)stats.textContent=detail;
+  label.textContent=text+(pct===null?'':' '+pct+'%');
+  if(pct===100) {
+    stats.textContent='';
+    $('#readyVerified').textContent='';
   }
+  pill.classList.toggle('ready',pct===100);
+  pill.classList.toggle('loading',!failed&&pct!==100);
+  pill.classList.toggle('error',failed);
+  if(failed)titleScreen.hidden=false;
 };
 const fade=()=>$('#hints').classList.add('vanish');
 
-// 三人称体系：1 第一人称 / 2 第二人称（正面观景） / 3 第三人称（经典追尾），全视角严格防穿墙
+// 1 第一人称 / 2 第二人称（正面观景） / 3 第三人称（经典追尾）
 const CAM_MODES=[
   {key:1,label:'第一人称',mode:'first',first:true,dist:0},
   {key:2,label:'第二人称',mode:'front',first:false,dist:3.45},
@@ -68,9 +74,9 @@ export const tour={
 
 // ---------------- 3D 角色换装展示台（我的角色 / 游戏内按 U 随时换装） ----------------
 const wardrobe={
-  inited:false,fromMenu:true,selectedId:'uniform',
+  inited:false,fromMenu:true,selectedId:null,pendingId:null,controller:null,
   renderer:null,scene:null,camera:null,stageGroup:null,
-  models:new Map(),currentObj:null,frogMixer:null,lastFrame:0,
+  previewId:null,detailed:false,currentObj:null,frogMixer:null,lastFrame:0,
   rotY:0.24,targetRotY:0.24,camClose:false,
   dragging:false,lastX:0,raf:0,loadSeq:0
 };
@@ -201,6 +207,7 @@ function initWardrobeStage() {
     cardsEl.appendChild(btn);
   }
 
+  $('#wardrobeRetry').addEventListener('click',()=>selectWardrobeOutfit(wardrobe.selectedId));
   $('#wardrobeBack')?.addEventListener('click',()=>closeWardrobe(false));
   $('#wardrobeClose')?.addEventListener('click',()=>closeWardrobe(false));
   $('#wardrobeApply')?.addEventListener('click',()=>{
@@ -210,51 +217,164 @@ function initWardrobeStage() {
   });
 }
 
-async function selectWardrobeOutfit(id) {
-  const spec=OUTFITS.find(o=>o.id===id)||OUTFITS[0];
-  wardrobe.selectedId=spec.id;
+// 衣橱只拥有自己的订阅和展示台实例。已穿上的造型以 visitor 提交值为准。
+function syncWardrobeCards() {
+  const committed=tour.avatar?.currentOutfit;
+  const canConfirm=!!committed && committed===wardrobe.selectedId && !wardrobe.pendingId;
+  $('#wardrobeApply').disabled=!canConfirm;
+  $('#wardrobeClose').disabled=!canConfirm;
   for(const el of document.querySelectorAll('#wardrobeCards .outfitCard')) {
-    const active=el.dataset.outfit===spec.id;
+    const id=el.dataset.outfit, active=id===committed, pending=id===wardrobe.pendingId;
+    el.disabled=!committed;
     el.classList.toggle('selected',active);
-    const badge=el.querySelector('.outfitBadge');
-    const item=OUTFITS.find(o=>o.id===el.dataset.outfit);
-    if(badge&&item) badge.textContent=active?'已选中':item.tag;
+    el.setAttribute('role','radio');
+    el.setAttribute('aria-checked',String(active));
+    el.setAttribute('aria-busy',String(pending));
+    el.querySelector('.outfitBadge').textContent=active?'已选中':pending?'切换中':
+      id===wardrobe.selectedId?'待重试':OUTFITS.find(item=>item.id===id).tag;
   }
-  // 立即同步主游戏角色造型
-  if(tour.avatar) {
-    tour.avatar.setOutfit(spec.id).then(()=>{
-      if(!tour.inMenu&&!tour.wardrobeOpen) notify('已切换造型：'+spec.name,1800);
-    }).catch(()=>{});
-  } else {
-    try{localStorage.setItem('guigao_outfit',spec.id);}catch{}
-  }
+}
 
-  const seq=++wardrobe.loadSeq;
-  const loaderEl=$('#wardrobeLoading');
-  let obj=wardrobe.models.get(spec.id);
-  if(!obj) {
-    if(loaderEl) loaderEl.hidden=false;
+function wardrobeStatus(message,progress=null,retry=false) {
+  const box=$('#wardrobeLoading');
+  box.hidden=!message;
+  box.classList.toggle('withPreview',!!wardrobe.currentObj);
+  box.classList.toggle('failed',retry);
+  $('#wardrobeStatus').textContent=message;
+  $('#wardrobeTransfer').textContent=progress?describeWardrobeTransfer(progress):'';
+  $('#wardrobeRetry').hidden=!retry;
+}
+
+function cancelWardrobeRequest() {
+  wardrobe.loadSeq++;
+  wardrobe.controller?.abort();
+  wardrobe.controller=null;
+  wardrobe.pendingId=null;
+}
+
+function releaseWardrobePreview(obj,mixer) {
+  if(!obj) return;
+  mixer?.stopAllAction();
+  mixer?.uncacheRoot(obj);
+  obj.removeFromParent();
+  disposeOutfitPreview(obj);
+}
+
+function installWardrobePreview(obj,mixer,id,detailed=false) {
+  wardrobe.stageGroup.add(obj);
+  releaseWardrobePreview(wardrobe.currentObj,wardrobe.frogMixer);
+  wardrobe.currentObj=obj;
+  wardrobe.frogMixer=mixer;
+  wardrobe.previewId=id;
+  wardrobe.detailed=detailed;
+}
+
+async function prepareWardrobe() {
+  const avatar=tour.avatar;
+  if(!avatar?.currentOutfit) {
+    // 等待启动流程的首次提交，关闭衣橱只移除这里的进度订阅。
+    cancelWardrobeRequest();
+    const seq=wardrobe.loadSeq;
+    const controller=wardrobe.controller=new AbortController();
+    wardrobe.selectedId=wardrobe.pendingId=avatar?.initialOutfit?.id??null;
+    syncWardrobeCards();
+    wardrobeStatus('正在准备当前造型…');
     try {
-      const gltf=await new GLTFLoader().loadAsync(spec.url);
+      const ready=tour.initialWardrobeReady??avatar?.initialReady;
+      if(!ready) throw Error('尚未开始载入角色');
+      const watch=avatar.pendingOutfit===avatar.initialOutfit.id
+        ?fetchWardrobeAsset(avatar.initialOutfit.url,{priority:0,signal:controller.signal,onProgress:p=>{
+          if(seq===wardrobe.loadSeq) wardrobeStatus('当前造型 · '+p.phase,p);
+        }}):null;
+      await Promise.all([ready,watch]);
+      if(seq!==wardrobe.loadSeq || tour.avatar!==avatar) return;
+      if(!avatar.currentOutfit) throw Error('角色尚未就绪');
+      cancelWardrobeRequest();
+    } catch {
       if(seq!==wardrobe.loadSeq) return;
-      obj=gltf.scene;
-      tuneCharacterMaterials(obj);
-      if(spec.id==='xiaonaiwa') {
-        wardrobe.frogMixer=new T.AnimationMixer(obj);
-        wardrobe.frogMixer.clipAction(T.AnimationClip.findByName(gltf.animations,'idle')).play();
-      }
-      wardrobe.models.set(spec.id,obj);
-      wardrobe.stageGroup.add(obj);
-    } catch(err) {
-      console.error('Wardrobe load failed:',err);
-      if(loaderEl) loaderEl.hidden=true;
+      cancelWardrobeRequest();
+      wardrobe.selectedId=null;
+      syncWardrobeCards();
+      wardrobeStatus('当前造型未能载入，请返回主菜单重试。');
+      $('#wardrobeLoading').classList.add('failed');
       return;
     }
   }
-  if(seq!==wardrobe.loadSeq) return;
-  if(loaderEl) loaderEl.hidden=true;
-  for(const [k,m] of wardrobe.models.entries()) m.visible=(k===spec.id);
-  wardrobe.currentObj=obj;
+  return selectWardrobeOutfit(avatar.currentOutfit);
+}
+
+async function selectWardrobeOutfit(id) {
+  const avatar=tour.avatar, spec=OUTFITS.find(o=>o.id===id);
+  if(!tour.wardrobeOpen || !avatar?.currentOutfit || !spec) return;
+  if(wardrobe.controller && wardrobe.selectedId===id) return;
+  cancelWardrobeRequest();
+  const seq=wardrobe.loadSeq;
+  const controller=wardrobe.controller=new AbortController();
+  const current=()=>seq===wardrobe.loadSeq && tour.wardrobeOpen && tour.avatar===avatar;
+  wardrobe.selectedId=id;
+  wardrobe.pendingId=avatar.currentOutfit===id?null:id;
+  syncWardrobeCards();
+  let obj=null, mixer=null, last=null, upgrading=false;
+  const options={priority:0,signal:controller.signal,onProgress:p=>{
+    if(!current()) return;
+    last=p;
+    const title=upgrading?'精细预览':spec.short;
+    wardrobeStatus(title+' · '+p.phase,p);
+  }};
+  try {
+    if(wardrobe.pendingId || wardrobe.previewId!==id) {
+      wardrobeStatus('准备造型 · '+spec.short);
+      // 连续点选只为最终停留的卡片发起请求。
+      if(wardrobe.pendingId) await new Promise(resolve=>setTimeout(resolve,180));
+      if(!current()) return;
+      const gltf=await fetchWardrobeAsset(spec.url,options);
+      if(!current()) return;
+      obj=createOutfitPreview(gltf);
+      if(id==='xiaonaiwa') {
+        mixer=new T.AnimationMixer(obj);
+        mixer.clipAction(T.AnimationClip.findByName(gltf.animations,'idle')).play();
+      }
+      if(avatar.currentOutfit!==id) {
+        wardrobeStatus('正在应用造型 · '+spec.short);
+        // 与展示台复用同一份已解析源，角色和预览各自持有材质与骨骼。
+        await avatar.setOutfit(id,options);
+        if(!current()) return;
+        if(avatar.currentOutfit!==id) throw Error('造型未提交');
+      }
+      installWardrobePreview(obj,mixer,id);
+      obj=mixer=null;
+      wardrobe.pendingId=null;
+      syncWardrobeCards();
+    }
+    wardrobeStatus('');
+    // 第七、八套另有更精细的展示模型。换装已成功，可立即确认或关闭。
+    if(spec.previewUrl && !wardrobe.detailed) {
+      upgrading=true;
+      last=null;
+      await new Promise(resolve=>setTimeout(resolve,300));
+      if(!current()) return;
+      wardrobeStatus('准备精细预览…');
+      const detail=await fetchWardrobeAsset(spec.previewUrl,options);
+      if(!current() || avatar.currentOutfit!==id) return;
+      obj=createOutfitPreview(detail);
+      installWardrobePreview(obj,null,id,true);
+      obj=null;
+      wardrobeStatus('');
+    }
+    return spec;
+  } catch(err) {
+    if(!current()) return;
+    const reason=err?.name==='AbortError'?'操作中断':String(err?.message||'请检查资源后重试').slice(0,100);
+    const what=upgrading?'精细预览失败，当前造型可用':avatar.currentOutfit===id?'预览失败':'换装失败，已保留原造型';
+    wardrobeStatus(what+' · '+reason,last && {...last,speed:0,eta:null},true);
+  } finally {
+    releaseWardrobePreview(obj,mixer);
+    if(current()) {
+      wardrobe.pendingId=null;
+      wardrobe.controller=null;
+      syncWardrobeCards();
+    }
+  }
 }
 
 function tickWardrobe(ts) {
@@ -284,6 +404,7 @@ function openWardrobe(fromMenu=false) {
   if(hasModal()) document.querySelector('dialog[open]').close();
   unlock();
   initWardrobeStage();
+  if(fromMenu) tour.pendingEnter=false;
   wardrobe.fromMenu=fromMenu;
   tour.wardrobeOpen=true;
   wardrobeScreen.hidden=false;
@@ -292,8 +413,7 @@ function openWardrobe(fromMenu=false) {
   $('#wardrobeClose').hidden=!fromMenu;
   wardrobe.resize?.();
   frogBar.hidden=true;
-  const cur=tour.avatar?.currentOutfit||(localStorage.getItem('guigao_outfit')||'uniform');
-  selectWardrobeOutfit(cur);
+  prepareWardrobe();
   cancelAnimationFrame(wardrobe.raf);
   wardrobe.raf=requestAnimationFrame(tickWardrobe);
 }
@@ -301,6 +421,12 @@ function openWardrobe(fromMenu=false) {
 function closeWardrobe(silent=false) {
   if(!tour.wardrobeOpen) return;
   tour.wardrobeOpen=false;
+  cancelWardrobeRequest();
+  releaseWardrobePreview(wardrobe.currentObj,wardrobe.frogMixer);
+  wardrobe.currentObj=wardrobe.frogMixer=wardrobe.previewId=null;
+  wardrobe.selectedId=tour.avatar?.currentOutfit??null;
+  wardrobe.dragging=false;
+  wardrobeStatus('');
   cancelAnimationFrame(wardrobe.raf);
   wardrobeScreen.hidden=true;
   if(!tour.inMenu && !silent) {
@@ -311,7 +437,7 @@ function closeWardrobe(silent=false) {
 }
 tour.openWardrobe=openWardrobe;
 tour.closeWardrobe=closeWardrobe;
-tour.selectOutfit=selectWardrobeOutfit;
+tour.selectOutfit=id=>tour.wardrobeOpen?selectWardrobeOutfit(id):tour.avatar?.setOutfit(id);
 
 function enterSolo() {
   if(!tour.inMenu) return;
@@ -348,6 +474,7 @@ function initTitleMenu() {
   }
   addEventListener('keydown',e=>{
     if(tour.photo?.albumOpen) return;
+    if(e.target?.id==='readyRetry')return;
     if(tour.wardrobeOpen && e.code==='Escape') {e.preventDefault();closeWardrobe(false);return;}
     if(!tour.inMenu||tour.wardrobeOpen||e.repeat||e.metaKey||e.ctrlKey||e.altKey) return;
     if(e.code==='Enter'||e.code==='Space') {
@@ -369,6 +496,27 @@ function openPanel(dialog) {
   dialog.showModal();
   if(dialog===atlas) tour.guide.show();
 }
+const flightText=$('#flightText'), collisionSwitch=$('#flightCollision');
+const soloFlight=()=>tour.player?.flying && !tour.flying && !tour.player.skating;
+function syncFlightBar() {
+  const solo=soloFlight();
+  $('#flight').hidden=!tour.flying && !solo;
+  collisionSwitch.hidden=!solo;
+  $('#fly').title=tour.flying?'返回角色 (F)':solo?'安全落地 (F) · 切换碰撞 (L)':'单人飞行 (F) · 起飞默认开启碰撞';
+  if(!solo) return;
+  const on=tour.player.flightCollision;
+  collisionSwitch.setAttribute('aria-checked',String(on));
+  $('#flightCollisionState').textContent=on?'碰撞 开':'碰撞 关';
+  collisionSwitch.title=on?'关闭碰撞，可穿过实体 (L)':'开启碰撞，必要时上移至安全位置 (L)';
+}
+function toggleFlightCollision() {
+  if(!soloFlight() || !playing()) return;
+  const lifted=tour.player.toggleFlightCollision();
+  if(lifted) tour.reset=true;
+  syncFlightBar();
+  notify(!tour.player.flightCollision?'碰撞已关闭 · 可穿过实体':
+    lifted?'碰撞已开启 · 已上移至安全位置':'碰撞已开启',1800);
+}
 function mode() {
   const a=tour, pFly=!!a.player?.flying, pSkate=!!a.player?.skating;
   const cm=CAM_MODES[a.camMode]||CAM_MODES[2];
@@ -383,7 +531,7 @@ function mode() {
     sb.classList.toggle('selected',pSkate);
     $('#skateText').textContent=pSkate?'下板':'滑板';
   }
-  $('#flight').hidden=!(a.flying||pFly);
+  syncFlightBar();
   hud.classList.toggle('first',a.first&&!a.flying);
   $('#packBtn').disabled=!canEquip();
   if(!canEquip()) $('#diy').hidden=true;
@@ -496,11 +644,11 @@ function fly() {
     mode();fade();
     return;
   }
-  // 单人角色模式：仅由 F 切换单人实体碰撞飞行（严禁穿模）；再按 F 立即降落至正下方地面/平台
+  // 每次起飞启用碰撞，飞行中由 L 或底栏开关切换。
   if(!p.flying) {
     p.startFlight();
     a.heading=a.yaw;
-    notify('单人飞行已开启（严格模型碰撞）· Space/E 升 · Q/C 降 · F 落地',2800);
+    notify('单人飞行 · 碰撞已开启 · L 切换碰撞 · F 落地',2800);
   } else {
     const spot=p.stopFlight();
     a.reset=true;
@@ -564,9 +712,11 @@ let heldBy=null,drag=null;
 function cancelInput() {
   keys.clear();
   drag=heldBy=null;
-  const {fw,snow}=tour;
+  const {fw,snow,bball}=tour;
   if(fw?.holding) fw.hold(false);
   if(snow?.charging) snow.select('snowball');
+  bball?.cancelCharge();
+  bball?.setDefending(false);
 }
 function setWeatherMode(mode) {
   const m=((mode%3)+3)%3;
@@ -591,9 +741,10 @@ function weather() {
 }
 tour.setWeatherMode=setWeatherMode;
 function equip(slot) {
-  const {fw,snow}=tour;
+  const {fw,snow,bball}=tour;
   if(fw.ignition || (!canEquip() && slot.id!=='hand')) return;
   if(slot.winter && !snow.enabled) return notify('按 N 开启大雪');
+  if(slot.id!=='hand' && bball?.holding) bball.dropBall(true);
   heldBy=null;
   fw.select(slot.winter || slot.id==='hand'?null:slot.id);
   snow.select(slot.winter?slot.id:null);
@@ -659,13 +810,14 @@ function releaseItem(code) {
   if(tour.fw.holding) tour.fw.hold(false);
 }
 function itemPrompt(active) {
-  const {snow,fw,player}=tour;
+  const {snow,fw,player,bball}=tour;
   const el=$('#actionPrompt');
   const gear=active && (snow.current || fw.current);
   const locked=document.pointerLockElement===canvas;
   const placeKey=locked?'左键 / R':'R',useKey=locked?'左键 / E':'E';
   let key='',text='';
   if(active) {
+    const bp=bball?.getPrompt?.();
     if(fw.ignition) text=fw.ignition.elapsed<fw.ignition.contact?'正在点火':'引信已燃 · 请后退';
     else if(snow.current==='snowball') {
       key=useKey;
@@ -678,10 +830,12 @@ function itemPrompt(active) {
     } else if(fw.nearby) {key=useKey;text='点燃引信';}
     else if(fw.preview) {key=placeKey;text=fw.preview.visible?'放置 · 走近点火':'移至空地或靠近引信';}
     else if(fw.current) {key=useKey;text='按住燃放';}
+    else if(bp) {key=bp.key;text=bp.text;}
     else if(player.parkourHint) {key='空格';text=player.parkourHint.label;}
   }
-  gearEl.hidden=!gear;
-  el.hidden=!!gear || !text;
+  if(bball?.holding) fade();
+  gearEl.hidden=!gear || !!bball?.holding;
+  el.hidden=!!gear || !!bball?.holding || !text;
   if(gear) {
     const hint=key?key+' '+text:text;
     if(gearUse.textContent!==hint) gearUse.textContent=hint;
@@ -726,8 +880,8 @@ const WHEEL_ITEMS=[
   {id:'view',label:'切换人称',sub:'1 第一人称 / 2 第二人称 / 3 第三人称 (1-3 / V)',icon:'person',run:person},
   {id:'skate',label:'街头滑板',sub:'高速滑行 · C 漂移 · E 抬头 · 空格 豚跳 (B)',icon:'skate',run:toggleSkate},
   {id:'wardrobe',label:'角色换装',sub:`打开 3D 角色衣橱，切换 ${OUTFITS.length} 套造型 (U)`,icon:'wardrobe',run:()=>openWardrobe(false)},
-  {id:'fly',label:'单人飞行',sub:'开启实体碰撞飞行，按 F 随时落地 (F)',icon:'fly',run:fly},
-  {id:'photo',label:'拍照模式',sub:'自由取景、胶片滤镜与贵高水印留念 (P)',icon:'camera',run:()=>tour.photo?.enter()},
+  {id:'fly',label:'单人飞行',sub:'F 起飞或落地 · L 切换碰撞，起飞默认开启',icon:'fly',run:fly},
+  {id:'photo',label:'拍照模式',sub:'P 自由取景 · 可穿过场景，按 M 添加运镜机位',icon:'camera',run:()=>tour.photo?.enter()},
   {id:'album',label:'校园相册',sub:'浏览、收藏与下载你定格的校园照片 (K)',icon:'album',run:()=>tour.photo?.openAlbum()},
   {id:'clock',label:'校园时钟',sub:'调整时间和流速 (T)',icon:'clock',run:openClock},
   {id:'weather',label:'晴朗 / 大雪',sub:'切换天气，解锁雪球和雪人 (N)',icon:'snow',run:weather},
@@ -914,6 +1068,12 @@ function bindControls() {
       }
       return;
     }
+    if(code==='KeyL' && soloFlight() && !e.ctrlKey && !e.altKey &&
+       !e.target.isContentEditable && !e.target.matches?.('input,textarea,select')) {
+      e.preventDefault();
+      if(!e.repeat) toggleFlightCollision();
+      return;
+    }
     if(tour.avatar.isFrog && frogButtons.has(code)) {
       if(e.repeat||e.altKey||e.ctrlKey||e.target.isContentEditable||e.target.matches?.('input,textarea,select')) return;
       e.preventDefault();
@@ -921,6 +1081,11 @@ function bindControls() {
       return;
     }
     if(e.target.tagName==='SELECT' && ['Space','Enter','ArrowDown','ArrowUp','ArrowLeft','ArrowRight'].includes(code)) return;
+    if(code==='KeyQ' && canEquip() && tour.bball?.holding) {
+      e.preventDefault();
+      if(!e.repeat) tour.bball.triggerPass();
+      return;
+    }
     if(code==='Tab' || (code==='KeyQ' && canEquip())) {
       e.preventDefault();
       if(!e.repeat) openWheel(code==='Tab'?WHEEL_ITEMS:slots,code);
@@ -934,6 +1099,7 @@ function bindControls() {
     if(code==='ControlLeft' || code==='KeyC') {
       e.preventDefault();
       if(tour.player.flying || tour.player.skating) keys.add(code);
+      else if(code==='KeyC' && tour.bball?.holding) { if(!e.repeat) tour.bball.triggerCrossover(); }
       else if(!e.repeat) toggleCrouch();
       return;
     }
@@ -945,7 +1111,12 @@ function bindControls() {
     if(e.altKey || (e.ctrlKey && !keys.has('ControlLeft'))) return;
     if(canEquip() && (code==='KeyR'||code==='KeyE')) {
       e.preventDefault();
-      if(!e.repeat) useItem(code);
+      if(!e.repeat) {
+        if(code==='KeyR' && tour.bball?.holding) { tour.bball.dropBall(); return; }
+        if(code==='KeyE' && tour.bball?.holding) { tour.bball.startShotCharge('KeyE'); return; }
+        if(code==='KeyE' && !tour.fw.current && !tour.snow.current && tour.bball?.tryPickupOrSteal()) return;
+        useItem(code);
+      }
       return;
     }
     if(moves.includes(code)) {
@@ -953,7 +1124,10 @@ function bindControls() {
       if(!e.repeat) keys.add(code);
       if(!e.repeat && code==='Space' && !tour.flying) {
         if(tour.player.skating) tour.player.ollie();
-        else if(!tour.player.flying) tour.player.triggerSpace(Math.sin(tour.yaw),-Math.cos(tour.yaw));
+        else if(!tour.player.flying) {
+          tour.player.triggerSpace(Math.sin(tour.yaw),-Math.cos(tour.yaw));
+          tour.bball?.tryBlockOrReboundOnJump();
+        }
       }
     } else if(actions[code] && !e.repeat) {
       e.preventDefault();
@@ -963,6 +1137,7 @@ function bindControls() {
   addEventListener('keyup',e=>{
     keys.delete(e.code);
     releaseItem(e.code);
+    if(e.code==='KeyE') tour.bball?.releaseShotCharge('KeyE');
     if(e.code===tour.wheelHold) {e.preventDefault();closeWheel(true);}
   });
   function blurGame() {cancelInput();closeWheel(false);}
@@ -974,7 +1149,13 @@ function bindControls() {
     if(tour.wheelOpen && !tour.wheelHold && e.button===0) {closeWheel(true);return;}
     if(!playing()) return;
     if(document.pointerLockElement===canvas) {
-      if(e.button===0) useItem('Mouse0');
+      if(e.button===0) {
+        if(tour.bball?.holding) tour.bball.startShotCharge('Mouse0');
+        else useItem('Mouse0');
+      } else if(e.button===2) {
+        if(tour.bball?.holding) tour.bball.triggerPass();
+        else tour.bball?.setDefending(true);
+      }
       return;
     }
     if(e.button!==0 && e.button!==2) return;
@@ -991,7 +1172,12 @@ function bindControls() {
   });
   canvas.addEventListener('pointercancel',cancelInput);
   canvas.addEventListener('pointerup',e=>{
-    if(e.button===0) releaseItem('Mouse0');
+    if(e.button===0) {
+      releaseItem('Mouse0');
+      tour.bball?.releaseShotCharge('Mouse0');
+    } else if(e.button===2) {
+      tour.bball?.setDefending(false);
+    }
     const click=drag && !drag.moved;
     drag=null;
     if(!click || e.button!==0 || !playing() || document.pointerLockElement || e.pointerType==='touch') return;
@@ -1047,7 +1233,7 @@ function bindControls() {
 
   for(const [id,fn] of Object.entries({
     clock:openClock,weather,person,fly,skateBtn:toggleSkate,fullscreen,help:actions.Slash,guide:actions.KeyM,
-    photoBtn:()=>tour.photo?.enter(),
+    flightCollision:toggleFlightCollision,photoBtn:()=>tour.photo?.enter(),
     albumBtn:()=>tour.photo?.openAlbum(),
     wardrobeBtn:()=>openWardrobe(false),
     wheelBtn:()=>openWheel(),packBtn:()=>openWheel(slots)
@@ -1062,22 +1248,11 @@ function bindControls() {
     setTime(18+10/60);
     panorama(u07);
   };
-  $('#dorm202Btn')?.addEventListener('click',()=>{
-    const tp=tour.nav.teleports.find(t=>t.name.includes('尚德园1栋202')&&t.name.includes('样板寝室'))
-      || tour.nav.teleports.find(t=>t.name.includes('样板寝室'));
-    if(tp) {
-      atlas.close();
-      tour.first=true;tour.personMode=1;mode();
-      place(tp);
-      notify('尚德园 1 栋 202 精修样板间 · 走近双卫白门自动缓开',3200);
-    }
-  });
   $('#districtBtn')?.addEventListener('click',()=>{
     atlas.close();
     tour.flying=true;tour.shot=null;
     tour.flyPos.set(0,320,380);
     tour.yaw=0;tour.pitch=-0.42;
-    $('#flight').hidden=false;
     mode();
     notify('周边三公里鸟瞰 · WASD 飞行 · Q/E 升降 · F 返回角色',3000);
   });
@@ -1102,6 +1277,16 @@ function updateHUD(player) {
     else if(player.boostTimer>0 || player.sprinting) {label='极速滑板';state='skate';}
     else {label='滑板';state='skate';}
   }
+  else if(player.bball?.dunk) {label='战斧暴扣';state='sprint';}
+  else if(player.bball?.euro) {label='欧洲步';state='parkour';}
+  else if(player.bball?.layup) {label='飞身上篮';state='parkour';}
+  else if(player.bball?.stepback) {label='后撤步';state='parkour';}
+  else if(player.bball?.charging) {label='跳投';state='parkour';}
+  else if(player.bball?.moveKind==='spin') {label='转身过人';state='drift';}
+  else if(player.bball?.moveKind==='behind') {label='背后运球';state='drift';}
+  else if(player.bball?.moveKind==='cross') {label='大变向';state='drift';}
+  else if(player.bball?.holding) {label='运球';state='skate';}
+  else if(player.bball?.defending) {label='防守';state='crouch';}
   else if(player.parkour) {label=player.parkour.label;state='parkour';}
   else if(!player.grounded) {label='腾空';state='parkour';}
   else if(player.crouching) {label='下蹲';state='crouch';}
@@ -1141,34 +1326,39 @@ function followCamera(dt) {
   const bump=-Math.sin(p.landImpact*Math.PI)*.065;
   const eye=p.eyeHeight+(a.avatar.isFrog?(p.skating?.012:-.049):0);
   const target=p.viewY+eye+(cm.first?0:p.skating?.22:.26)+bump;
-  const y=a.reset||motion?target:Math.min(p.y+p.eyeHeight+.55,damp(anchor.y,target,p.grounded?16:32,dt));
-  const head=p.y+(p.crouching?.48:.85);
-  const ceiling=a.ground.raycastSolid3D(p.x,head,p.z,0,1,0,Math.max(.25,y-head+.25),true);
-  anchor.set(p.x,clamp(y,head,head+Math.max(0,ceiling-.22)),p.z);
-
   const sign=front?1:-1;
   const rx=sign*dir.x,ry=sign*dir.y,rz=sign*dir.z;
-  const goal=cm.first?0:a.distance*clamp((1.14+sign*a.pitch)*1.55,.35,1);
-  const margin=a.ground.boomAlong(anchor,rx,ry,rz,goal,true);
-  if(a.reset || motion) a.arm=margin;
-  else {
-    // 转向楼板、墙角前先缓收。预测只参与平滑，当前的实测间距始终是硬上限。
-    const turn=clamp((a.yaw-a.lastYaw)*.15/dt,-.52,.52);
-    let clear=Math.min(a.lastMargin,margin);
-    if(goal && Math.abs(turn)>.025) {
-      const c=Math.cos(turn),s=Math.sin(turn);
-      const ahead=a.ground.boomAlong(anchor,rx*c-rz*s,ry,rz*c+rx*s,goal,true);
-      clear=Math.min(clear,ahead);
+  if(p.flying && !p.flightCollision) {
+    // 无碰撞飞行时直接使用人物视点和用户设定的镜距，不做头顶、镜臂或转向预测检测。
+    anchor.set(p.x,target,p.z);
+    a.arm=a.lastMargin=cm.first?0:a.distance;
+  } else {
+    const y=a.reset||motion?target:Math.min(p.y+p.eyeHeight+.55,damp(anchor.y,target,p.grounded?16:32,dt));
+    const head=p.y+(p.crouching?.48:.85);
+    const ceiling=a.ground.raycastSolid3D(p.x,head,p.z,0,1,0,Math.max(.25,y-head+.25),true);
+    anchor.set(p.x,clamp(y,head,head+Math.max(0,ceiling-.22)),p.z);
+    const goal=cm.first?0:a.distance*clamp((1.14+sign*a.pitch)*1.55,.35,1);
+    const margin=a.ground.boomAlong(anchor,rx,ry,rz,goal,true);
+    if(a.reset || motion) a.arm=margin;
+    else {
+      // 转向楼板、墙角前先缓收。预测只参与平滑，当前的实测间距始终是硬上限。
+      const turn=clamp((a.yaw-a.lastYaw)*.15/dt,-.52,.52);
+      let clear=Math.min(a.lastMargin,margin);
+      if(goal && Math.abs(turn)>.025) {
+        const c=Math.cos(turn),s=Math.sin(turn);
+        const ahead=a.ground.boomAlong(anchor,rx*c-rz*s,ry,rz*c+rx*s,goal,true);
+        clear=Math.min(clear,ahead);
+      }
+      const next=damp(a.arm,clear,clear<a.arm?22:6,dt);
+      a.arm=Math.min(margin,a.arm+dt*6,next);
     }
-    const next=damp(a.arm,clear,clear<a.arm?22:6,dt);
-    a.arm=Math.min(margin,a.arm+dt*6,next);
+    a.lastMargin=margin;
   }
   a.lastYaw=a.yaw;
-  a.lastMargin=margin;
   const hide=front?.72:.92;
   a.avatar.model.visible=!cm.first && a.arm>(a.avatar.model.visible?hide:hide+.28);
   cam.position.set(anchor.x+rx*a.arm,anchor.y+ry*a.arm,anchor.z+rz*a.arm);
-  // 镜臂仍沿实测安全射线放置，只调整构图。
+  // 三种人称共用原有构图。
   const tilt=cm.first?0:front?.21:.135;
   cam.rotation.set(Math.max(-1.54,(front?-a.pitch:a.pitch)-tilt),-a.yaw-(front?Math.PI:0),0,'YXZ');
 }
@@ -1186,10 +1376,12 @@ function updateCamera(dt,elapsed) {
   const moving=forward!==0||right!==0;
   const shiftHeld=!a.wheelOpen && (keys.has('ShiftLeft')||keys.has('ShiftRight'));
 
-  // 取消体力消耗：按住 Shift 无限全速冲刺（慢跑 3.85 / 漫步 1.75 / 下蹲 2.1 / 无限冲刺 7.8）
+  // 取消体力消耗：按住 Shift 无限全速冲刺（慢跑 3.85 / 漫步 1.75 / 下蹲 2.1 / 无限冲刺 7.8）；2K 持球/防守时采用 2K 节奏
   let sprinting=false;
+  const bbHolding=!!a.bball?.holding, bbDef=!!a.bball?.defending;
   if(!a.flying && !player.flying) {
-    if(shiftHeld && moving && !player.crouching && !player.parkour) {
+    const canTurbo=!bbHolding || (a.bball?.stamina??1)>0.06;
+    if(shiftHeld && moving && !player.crouching && !player.parkour && !bbDef && canTurbo) {
       sprinting=true;
       player.walking=false;
     }
@@ -1198,10 +1390,13 @@ function updateCamera(dt,elapsed) {
     player.sprinting=false;
   }
 
+  const bbBoost=a.bball?.speedBoost?1.65:0;
   const moveSpeed=a.flying
     ? (shiftHeld?Math.min(240,85+a.flyPos.y*.18):Math.min(72,28+a.flyPos.y*.035))
     : player.flying
       ? (shiftHeld?42:14)
+      : bbDef ? 3.35
+      : bbHolding ? (a.bball?.charging?1.4:(sprinting?7.4+bbBoost:4.75+bbBoost))
       : (player.crouching?2.1:(sprinting?7.8:(player.walking?1.75:3.85)));
   const speed=moveSpeed/Math.max(1,Math.hypot(forward,right));
   const dx=(s*forward+c*right)*speed, dz=(-c*forward+s*right)*speed;
@@ -1214,7 +1409,7 @@ function updateCamera(dt,elapsed) {
       p.y=clamp(p.y+dtKey('KeyE','KeyQ')*speed*dt,1.5,1800);
     a.district?.limit(p);
     cam.position.copy(p);
-    $('#flight').textContent='鸟瞰高度　'+p.y.toFixed(0)+' m　·　Q / E 升降 · F 返回角色';
+    flightText.textContent='鸟瞰高度　'+p.y.toFixed(0)+' m　·　Q / E 升降 · F 返回角色';
     a.avatar.model.visible=false;
   } else if(player.skating) {
     const driftHeld=!a.wheelOpen && (keys.has('KeyC')||keys.has('ControlLeft'));
@@ -1250,14 +1445,16 @@ function updateCamera(dt,elapsed) {
     player.tick(dt,dx,dz,dy);
     if(player.flying) {
       player.parkourHint=null;
-      $('#flight').textContent='单人飞行（实体碰撞）　高度 '+player.y.toFixed(1)+' m　·　Space/E 上升 · Q/C 下降 · Shift 加速 · F 落地';
+      flightText.textContent='单人飞行　高度 '+player.y.toFixed(1)+' m　·　Space/E 上升 · Q/C 下降 · Shift 加速 · F 落地';
     } else {
       // 实时探测前方是否可翻越或攀爬
       player.parkourHint=a.ground.probeParkour(player,s,-c);
     }
 
     const pace=player.flying ? Math.hypot(player.vx,player.vz) : Math.abs(player.stride-previous)/dt;
-    if(a.fw.current && !a.fw.preview && canEquip() && !player.parkour) a.heading=a.yaw;
+    if(a.bball?.spinning) {}
+    else if(a.bball?.charging || a.bball?.defending) a.heading=a.bball.faceYaw;
+    else if(a.fw.current && !a.fw.preview && canEquip() && !player.parkour) a.heading=a.yaw;
     else if(moving && !player.parkour) a.heading=yawTo(dx,dz);
     else if(player.parkour) a.heading=player.parkour.heading;
     else if(player.flying) a.heading=a.yaw;
@@ -1287,23 +1484,6 @@ function updateCamera(dt,elapsed) {
   updateHUD(player);
 }
 
-// 外部视角用当前穿搭的手骨定位握柄。步态每帧先由 visitor 更新，收起后自然恢复。
-function handGrip(model,pitch,recoil) {
-  let hand;
-  model.traverseVisible(o=>{if(o.name==='Hand_R' && o.isBone) hand=o;});
-  if(!hand) return;
-  const bend=(bone,x,z)=>{
-    const rest=bone.userData;
-    const delta=new T.Quaternion().setFromEuler(new T.Euler(x,0,z));
-    bone.quaternion.copy(rest.restLocalQ).multiply(rest.restModelInvQ).multiply(delta).multiply(rest.restModelQ);
-  };
-  bend(hand.parent.parent,.52+clamp(pitch,-.65,1)*.52-.1*recoil,.16);
-  bend(hand.parent,1.04+.18*recoil,0);
-  bend(hand,0,0);
-  const rotation=hand.getWorldQuaternion(new T.Quaternion()).multiply(hand.userData.restModelInvQ);
-  return new T.Vector3(0,-.074,0).applyQuaternion(rotation).add(hand.getWorldPosition(new T.Vector3()));
-}
-
 function frame(stamp) {
   const a=tour;
   const dt=clamp(((stamp-a.previous)||16.67)*.001,.001,.085);
@@ -1322,10 +1502,11 @@ function frame(stamp) {
   if(!a.ready || (!a.inMenu && !a.wardrobeOpen && !viewing)) {
     const time=stamp*.001, p=a.player, modal=hasModal();
     if(a.rate && !a.inMenu) setTime(a.hour+dt*a.rate/3600);
+    const active=!inPhoto && !a.inMenu && !modal && !a.wheelOpen && canEquip();
+    a.bball?.preUpdate(dt,active,{f:dtKey('KeyW','KeyS'),r:dtKey('KeyD','KeyA'),shift:keys.has('ShiftLeft')||keys.has('ShiftRight')});
     if(inPhoto) a.photo.tickCamera(dt,keys);
     else if(!modal) updateCamera(dt,time);
     const first=a.first && !inPhoto && !a.flying && !a.inMenu;
-    const active=!inPhoto && !a.inMenu && !modal && !a.wheelOpen && canEquip();
     const state={player:p,yaw:a.yaw,pitch:a.pitch,first,active};
     const shore=a.snow.update(dt,state);
     if(shore) {
@@ -1339,9 +1520,11 @@ function frame(stamp) {
       notify('湖冰已融 · 已返回岸边');
     }
     if(active && !first && a.fw.current && !a.fw.preview) {
-      state.grip=a.avatar.isFrog?a.avatar.frogGrip():handGrip(a.avatar.model,a.pitch,a.fw.recoil);
+      if(a.avatar.isFrog) state.grip=a.avatar.frogGrip();
+      else state.handGrip=a.avatar.handGrip;
     }
     a.fw.update(dt,a.fp.prepare(state));
+    a.bball?.postUpdate(dt,active);
     if(a.avatar.isFrog) a.fp.setVisible(false);
     else a.fp.update(dt,state);
     itemPrompt(active);
@@ -1375,6 +1558,7 @@ function frame(stamp) {
   if(!a.ready) {
     a.ready=true;
     progress(100,'校园地图资源已就绪');
+    a.dorm?.preload();
     const hint=$('#menuEnterHint');
     if(hint && a.inMenu) hint.hidden=false;
     if(a.pendingEnter || !a.inMenu) {
@@ -1393,28 +1577,21 @@ async function start() {
   a.camera=new T.PerspectiveCamera(50,1,.078,8500);
   function size(){
     a.camera.aspect=innerWidth/innerHeight;
-    lens(a.zoomFov);
+    if(a.photo?.active) a.camera.updateProjectionMatrix();
+    else lens(a.zoomFov);
     a.renderer.setPixelRatio(Math.min(devicePixelRatio,1.7,Math.sqrt(2750000/(innerWidth*innerHeight))));
     a.renderer.setSize(innerWidth,innerHeight,false);
   }
   size();addEventListener('resize',size);
-  progress(10,'读取路网与建筑');
-  a.avatar=visitor();
-  const outfit=OUTFITS.find(o=>o.id===a.avatar.currentOutfit);
-  const [nav,gltf,dormGltf,district,details]=await Promise.all([
-    fetch('./模型/campus.json').then(r=>r.json()),
-    new GLTFLoader().loadAsync('./模型/campus.glb',e=>{
-      if(e.total) progress(10+44*e.loaded/e.total,'载入全校模型');
-    }),
-    new GLTFLoader().loadAsync('./模型/dorm_sd202.glb').catch(()=>null),
-    surroundings(a.renderer).catch(()=>null),
-    siteDetails().catch(()=>null),
-    // 复用 visitor 正在加载的造型，失败时仍使用原有程序化人物。
-    a.avatar.loadOutfitGLB(outfit.url).catch(()=>null)
-  ]);
-  progress(60,'铺设步道与桥面');
+  const observer={};
+  a.avatar=visitor({onProgress:e=>observer.progress?.(e)});
+  const {nav,gltf,landscape,cover,beds}=await loadStartup(a.avatar,observer,progress,$('#readyRetry'));
+  progress(99,'初始化场景 · 地形与路网');
   await new Promise(requestAnimationFrame);
+  const district=await surroundings(a.renderer,landscape);
+  const details=await siteDetails(cover,beds);
   a.nav=nav;
+  const dormRooms=prepareDormNavigation(gltf,nav);
   a.ground=new Ground(nav);
   a.lights=lighting(a.scene,a.renderer,nav);
   a.post=createPost(a.renderer,a.lights.uniforms);
@@ -1425,7 +1602,8 @@ async function start() {
     Object.assign(a.lights.uniforms,district.uniforms);
   }
   a.model=assemble(gltf,nav,a.ground,a.lights.material);
-  a.dorm=createDormSystem(a,dormGltf,a.model.plates,nav);
+  a.dorm=createDormSystem(a,gltf,a.model.plates,nav,dormRooms,combine);
+  a.ground.dormSystem=a.dorm;
   a.lights.addRoom(a.dorm.group);
   a.avatar.connectLight(a.lights.uniforms);
   a.lights.uniforms.cloudsMap={value:cloudsTexture(a.renderer,a.lights.uniforms)};
@@ -1443,6 +1621,7 @@ async function start() {
   if(a.garden) a.scene.add(a.garden.root);
   a.fw=createFireworks(a);
   a.snow=createSnow(a);
+  a.bball=createBasketball(a,gltf,notify);
   a.fp=createFPView(a,a.snow,a.fw);
   // 食堂白栅梯和庭梯从路线首点出发，面向第一段，和模型中的餐厅落点并列。
   const stairSpots=nav.routes.filter(r=>r.name.includes('梯经二层')).map(r=>{
@@ -1457,7 +1636,8 @@ async function start() {
     closeWheel:()=>closeWheel(false)
   });
   initWheel();
-  progress(92,'点亮校园');
+  progress(99,'初始化场景 · 编译着色器');
+  await new Promise(requestAnimationFrame);
   // 镜面与主场景现在共享线性离屏着色器，只预编译一套。
   const target=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType});
   a.renderer.setRenderTarget(target);
@@ -1466,6 +1646,8 @@ async function start() {
   a.renderer.setRenderTarget(null);
   a.ground.warmSolids();
   await shaders;
+  progress(99,'初始化场景 · 绘制首帧');
+  await new Promise(requestAnimationFrame);
   // 部分驱动到首次绘制才完成链接。以出生点预绘一个像素，同时上传首屏几何。
   a.camera.position.set(a.player.x,a.player.y+a.player.eyeHeight,a.player.z+a.distance);
   a.avatar.model.position.set(a.player.x,a.player.y,a.player.z);
@@ -1481,5 +1663,7 @@ async function start() {
 }
 if(location.protocol!=='file:')start().catch(err=>{
   console.error(err);
-  progress(0,'载入失败，请检查模型文件并在支持 WebGL 2 的浏览器中重启。'+err.message);
+  progress(null,'初始化失败，请检查 WebGL 2 和资源文件',undefined,true);
+  const retry=$('#readyRetry');retry.hidden=false;retry.onclick=()=>location.reload();
 });
+

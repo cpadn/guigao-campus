@@ -7,7 +7,7 @@ import webbrowser
 from urllib.parse import urlsplit, unquote
 
 ROOT = Path(__file__).resolve().parent
-FILES = {"/", "/index.html", "/模型/campus.glb", "/模型/campus.json", "/模型/dorm_sd202.glb"}
+FILES = {"/", "/index.html", "/模型/campus.glb", "/模型/campus.json", "/模型/dorm_sd202.glb", "/模型/dorm-w31.glb"}
 for folder in ("app", "vendor"):
     FILES.update("/" + x.relative_to(ROOT).as_posix() for x in (ROOT/folder).rglob("*") if x.is_file())
 

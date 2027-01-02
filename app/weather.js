@@ -1,13 +1,7 @@
 import * as T from 'three';
 
 // 遮雨高度是 GLB 实体朝地面投影的最高点。朝上看见天的地方才接雨。
-export async function siteDetails(){
-  const get=async file=>{
-    const r=await fetch(new URL('./landscape/'+file,import.meta.url));
-    if(!r.ok)throw Error('无法载入景观文件 '+file);
-    return r;
-  };
-  const [raw,beds]=await Promise.all([get('cover.bin').then(r=>r.arrayBuffer()),get('beds.json').then(r=>r.json())]);
+export async function siteDetails(raw,beds){
   const data=new Uint8Array(raw);
   if(data.length!==2880*2880)throw Error('檐口高度图不完整');
   const cover=new T.DataTexture(data,2880,2880,T.RedFormat);

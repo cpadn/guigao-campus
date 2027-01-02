@@ -1,4 +1,11 @@
+/*!
+ * 云上贵高 · Cloud GuiGao
+ * 原创项目主创 / Project Leads: ZYJ & YJY
+ * 项目主页: https://guigao.pages.dev/
+ * 初始开发年份: 2026
+ */
 import * as T from 'three';
+import {prepareRoomParts} from './dorm.js';
 
 // 材质索引和原 GLB 保持对应。前三个顶点通道分别保存基色、表面属性和黄昏灯色。
 function finish(m,lights) {
@@ -45,7 +52,7 @@ export function addFloor(ground,name,parts,matrices) {
 }
 
 // 保留每份原网格的一套顶点。远距离仅换索引，省去细小花瓣、风叶、护网与杆件。
-function combine(parts,lights,name) {
+export function combine(parts,lights,name) {
   let n=0,k=0;
   for(const {geometry:g} of parts) { n+=g.attributes.position.count; k+=g.index.count; }
   const pos=new Float32Array(n*3), nor=new Int16Array(n*3);
@@ -110,7 +117,7 @@ function combine(parts,lights,name) {
 export function assemble(gltf,nav,ground,material) {
   const campus=new T.Group(), groups=new Map(), lod=[],trees=[];
   const stats={sourceMeshes:0,triangles:0,drawables:0,instances:0};
-  // Keep enamel doorplate atlas (201-216 across all 720 dorm rooms) outside vertex-color batch
+  // Keep enamel doorplate atlas (201-212 / 201-214 across all 590 dorm rooms) outside vertex-color batch
   const plates=gltf.scene.children.find(o=>o.userData?.residence==='plates')||null;
   if(plates) gltf.scene.remove(plates);
   gltf.scene.updateMatrixWorld(true);
@@ -146,11 +153,21 @@ export function assemble(gltf,nav,ground,material) {
     return mesh;
   }
   let lake;
-  for(const [id,{parts,matrices}] of groups) {
+  for(const [id,{parts:sourceParts,matrices}] of groups) {
     const name=json.meshes[id].name;
+    const parts=id===903?prepareRoomParts(sourceParts):sourceParts;
     stats.sourceMeshes+=parts.length*matrices.length;
     stats.triangles+=parts.reduce((n,p)=>n+p.geometry.index.count/3,0)*matrices.length;
     addFloor(ground,name,parts,matrices);
+    // w2 石榴雕塑保留原生烤漆、花岗岩贴图和灯罩材质。
+    if(json.meshes[id].extras?.w2Pomegranate) {
+      for(const obj of parts) {
+        const mesh=placed(obj.geometry,obj.material,matrices);
+        mesh.name=name;
+        mesh.castShadow=!name.startsWith('铭文');
+      }
+      continue;
+    }
     const indoor=/共享课室|八人寝室|样板课室|样板床品|连排曲背|取餐窗|悬挂双管|学习园地|规范管理|服务至上|洁净餐具/.test(name);
     // 透明隔板与实体家具按同一片区合批，避免逐房间提交绘制。
     const batches=new Map();
@@ -168,10 +185,10 @@ export function assemble(gltf,nav,ground,material) {
         lake.applyMatrix4(matrices[0]);
       } else if (obj.material.transparent) {
         // 其它透明面仍独立排序，泳池只使用自身材质。
-        if(indoor) {
+        if(indoor || id===903) {
           for(const items of batches.values()) {
             const sheet=placed(obj.geometry,obj.material,items);
-            lod.push({mesh:sheet,bound:bounds(sheet),limit:70});
+            if(id===903)sheet.name="宿舍真实透明玻璃"; lod.push({mesh:sheet,bound:bounds(sheet),limit:id===903?90:70});
           }
         } else for(const mat of matrices) placed(obj.geometry,obj.material,[mat]);
       } else opaque.push(obj);
@@ -201,3 +218,5 @@ export function assemble(gltf,nav,ground,material) {
     }
   }};
 }
+
+

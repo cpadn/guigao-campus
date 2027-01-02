@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#10171e">
-<title>贵港市高级中学 · 校园漫游</title>
+<title>贵港市高级中学 · 校园漫游 V7.3.1</title>
 <link rel="icon" href="app/gate.svg">
-<link rel="stylesheet" href="app/tour.css">
+<link rel="stylesheet" href="app/tour.css?v=731-2k">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 </head>
 <body>
@@ -36,7 +36,7 @@
 
       <button id="openWardrobe" class="menuItem active" type="button">
         <span class="itemLabel">我的角色</span>
-        <span class="itemTag wardrobeTag">已开通 · 6套造型换装</span>
+        <span class="itemTag wardrobeTag">已开通 · 8套造型换装</span>
       </button>
 
       <button id="openAlbumMenu" class="menuItem active" type="button">
@@ -52,15 +52,19 @@
 
     <div id="readyPill" class="readyPill loading" role="status" aria-live="polite">
       <span class="readyIcon" aria-hidden="true"></span>
-      <span id="readyText">正在载入校园资源 4%</span>
-      <div class="readyTrack"><div id="readyBar" style="width:4%"></div></div>
+      <div class="readyDetail">
+        <span id="readyText">正在准备校园资源</span><span id="readyVerified"></span>
+        <span id="readyTransfer" aria-live="off"></span>
+      </div>
+      <button id="readyRetry" hidden type="button">重试</button>
+      <div class="readyTrack"><div id="readyBar" style="width:0%"></div></div>
     </div>
 
     <nav class="menuSecondary" aria-label="次级功能">
       <button type="button" data-locked="好友系统暂未开放，当前仅开通单人漫游">好友</button>
       <button type="button" data-locked="账号系统暂未开放，当前为本机离线单人漫游">账号详情</button>
       <button type="button" data-locked="贵港市高级中学新校区三维数字化校园 · 独立离线漫游版">制作名单</button>
-      <button type="button" class="verPill" data-locked="版本：2026.12 宿舍与双苑精修版 · 当前仅开通单人漫游"><i></i>版本信息</button>
+      <button type="button" class="verPill" data-locked="校园漫游 V7.3.1 · 四德园590间宿舍、十种生活陈设与自动门 · 当前仅开通单人漫游"><i></i>版本信息 V7.3.1</button>
       <button type="button" data-locked="暂无公告活动，点击「单人漫游」即可探索全校">公告活动</button>
       <button type="button" class="boldLink" data-locked="当前已运行在本机独立离线版本中，双击「启动漫游.cmd」即可随时打开">安装桌面应用</button>
     </nav>
@@ -77,7 +81,9 @@
   <div class="wardrobeStage">
     <canvas id="wardrobeCanvas" aria-label="角色三维换装实时预览，支持拖动旋转"></canvas>
     <div id="wardrobeLoading" class="wardrobeLoading" hidden>
-      <span class="readyIcon"></span><span>正在加载高精度角色模型…</span>
+      <span class="readyIcon"></span>
+      <div><span id="wardrobeStatus" role="status"></span><span id="wardrobeTransfer"></span></div>
+      <button id="wardrobeRetry" class="wardrobeGhostBtn" type="button" hidden>重试</button>
     </div>
     <div class="wardrobeTopBar">
       <button id="wardrobeBack" class="wardrobeGhostBtn" type="button"><span data-icon="back"></span><span id="wardrobeBackText">返回主菜单</span></button>
@@ -93,7 +99,7 @@
     <header class="wardrobeHead">
       <div class="wardrobeEyebrow">MY CHARACTER · 角色衣橱</div>
       <h2>我的角色</h2>
-      <p>五套校园穿搭和小奶蛙可供选择。选中后自动保存，漫游和滑板共用当前角色。</p>
+      <p>新增高马尾女生和半框眼镜男生，共八套造型。切换成功后自动保存，漫游和滑板共用当前角色。</p>
     </header>
     <div id="wardrobeCards" class="wardrobeCards" role="radiogroup" aria-label="选择角色造型"></div>
     <div class="wardrobeFoot">
@@ -113,15 +119,15 @@
   <nav class="modes topLeft" aria-label="视角与载具">
     <button id="person" title="切换人称：1 第一人称 / 2 第二人称 / 3 第三人称 (V 循环)"><span data-icon="person"></span><span id="personText">第三人称</span><kbd>1-3</kbd></button>
     <button id="skateBtn" title="召唤 / 收起街头滑板：高速滑行 · C 漂移 · E 抬头 · 空格 豚跳 (B)"><span data-icon="skate"></span><span id="skateText">滑板</span><kbd>B</kbd></button>
-    <button id="fly" title="单人飞行 / 落地，严格遵守模型碰撞 (F)"><span data-icon="fly"></span><span id="flyText">飞行</span><kbd>F</kbd></button>
+    <button id="fly" title="F 起飞或安全降落 · 每次起飞默认开启碰撞 · 飞行中按 L 切换碰撞"><span data-icon="fly"></span><span id="flyText">飞行</span><kbd>F</kbd></button>
   </nav>
 
   <!-- 右上角拍照、相册与环境快捷栏 -->
   <div class="topRight">
     <nav class="tools" aria-label="环境和设置">
-      <button id="photoBtn" title="进入拍照模式：自由构图 · 滤镜 · 快门留念 (P)"><span data-icon="camera"></span><span>拍照</span><kbd>P</kbd></button>
+      <button id="photoBtn" title="P 拍照与视频运镜 · 自由相机可穿过实体，不限距离"><span data-icon="camera"></span><span>拍照</span><kbd>P</kbd></button>
       <button id="albumBtn" title="打开校园相册：查看与保存照片 (K)"><span data-icon="album"></span><span>相册</span><i id="albumCount" class="badgeCount" hidden></i><kbd>K</kbd></button>
-      <button id="wardrobeBtn" title="角色换装：切换六套造型 (U)"><span data-icon="wardrobe"></span><span>换装</span><kbd>U</kbd></button>
+      <button id="wardrobeBtn" title="角色换装：切换八套造型 (U)"><span data-icon="wardrobe"></span><span>换装</span><kbd>U</kbd></button>
       <button id="wheelBtn" title="打开功能轮盘 (Tab)"><span data-icon="wheel"></span><span>轮盘</span><kbd>Tab</kbd></button>
       <button id="packBtn" title="道具轮盘 (按住 Q)" aria-label="道具"><span data-icon="pack"></span><span>道具</span><kbd>Q</kbd></button>
       <button id="weather" title="切换天气：晴朗 / 细雨 / 大雪 (N)" aria-pressed="false"><span data-icon="sun"></span><span id="weatherText">晴朗</span><kbd>N</kbd></button>
@@ -198,7 +204,14 @@
       <span><kbd>B</kbd>下板</span>
     </div>
   </div>
-  <div id="flight" hidden></div>
+  <div id="flight" hidden>
+    <span id="flightText"></span>
+    <button id="flightCollision" type="button" role="switch" aria-label="单人飞行碰撞" aria-checked="true" aria-keyshortcuts="L" title="点击或按 L 切换碰撞。关闭后角色和镜头都可穿过实体。" hidden>
+      <span class="collisionTrack" aria-hidden="true"></span>
+      <span id="flightCollisionState">碰撞 开</span>
+      <kbd>L</kbd>
+    </button>
+  </div>
   </div>
   <div id="tip" role="status"></div>
 
@@ -252,7 +265,7 @@
   <div id="photoFlash" aria-hidden="true"></div>
 
   <header class="photoTopBar">
-    <button id="photoExitBtn" class="photoPillBtn" type="button" title="退出拍照 (Esc)" aria-label="退出拍照"><span data-icon="back"></span><span>退出拍照</span><kbd>Esc</kbd></button>
+    <button id="photoExitBtn" class="photoPillBtn" type="button" title="退出拍照并恢复原视角 (Esc)" aria-label="退出拍照"><span data-icon="back"></span><span>退出拍照</span><kbd>Esc</kbd></button>
     <div class="photoBadge"><span class="recDot"></span><span>拍照模式 · </span><strong id="photoLocLabel">南门广场</strong></div>
     <button id="photoImmerse" class="photoPillBtn" type="button" title="沉浸模式 (H)"><span data-icon="expand"></span>沉浸<kbd>H</kbd></button>
     <button id="photoWeather" class="photoPillBtn" type="button" title="晴雪切换 (N)"><span data-icon="sun"></span><span id="photoSky">晴朗</span><kbd>N</kbd></button>
@@ -264,7 +277,7 @@
   <aside id="cameraSettings" class="photoPanel" aria-label="相机参数设置">
     <div class="photoToggleRow photoTabs">
       <button id="photoTab" class="photoChip active" aria-pressed="true" aria-controls="photoTools"><span data-icon="camera"></span>拍照</button>
-      <button id="cinemaTab" class="photoChip" aria-pressed="false" aria-controls="cinemaTools"><span data-icon="video"></span>运镜</button>
+      <button id="cinemaTab" class="photoChip" aria-pressed="false" aria-controls="cinemaTools" title="按 M 添加路径点，运镜可穿过实体"><span data-icon="video"></span>运镜</button>
     </div>
     <div id="photoTools" class="cameraTools">
     <div class="photoGroup">
@@ -314,8 +327,8 @@
         <select id="filmEase" aria-label="缓动方式"><option value="smooth">电影缓入缓出</option><option value="linear">匀速</option></select>
         <select id="filmFps" aria-label="目标帧率"><option value="30">30 fps</option><option value="60">60 fps</option></select>
       </div>
-      <button class="photoChip" id="previewFilm" title="移动鼠标或按 Esc 停止">预览运镜</button>
-      <button class="photoPillBtn highlight" id="recordFilm" title="本地录制，按 Esc 取消"><span data-icon="video"></span>渲染并导出视频</button>
+      <button class="photoChip" id="previewFilm" title="沿设定路径预览，可穿过实体。移动鼠标或按 Esc 停止">预览运镜</button>
+      <button class="photoPillBtn highlight" id="recordFilm" title="按预览路径在本地录制，按 Esc 取消"><span data-icon="video"></span>渲染并导出视频</button>
       <small id="filmError" role="alert" hidden></small>
     </div>
   </aside>
@@ -411,7 +424,7 @@
     <div class="panoramas">
       <button id="panorama"><span data-icon="fly"></span>全校鸟瞰</button>
       <button id="twilight"><span data-icon="sunset"></span>U07 晚霞</button>
-      <button id="dorm202Btn"><span data-icon="gate"></span>202 样板间</button>
+
       <button id="districtBtn"><span data-icon="globe"></span>周边三公里</button>
     </div>
     <label id="search"><span data-icon="search"></span><input type="search" placeholder="搜索楼名、球场或庭院" aria-label="搜索传送地点"></label>
@@ -434,18 +447,21 @@
     <dt>4 至 7</dt><dd>选择鞭炮、喷泉、礼花或彩蝶。对准虚影按左键或 R 放置，走近后按 E 或再次点击点火，及时后退。</dd>
     <dt>8 / 9 / 0</dt><dd>选择仙女棒或加特林，按住左键或 E 燃放。0 收回道具。</dd>
     <dt>X / Y</dt><dd>按 N 开雪。X 选雪球，按住左键或 E 蓄力，松手抛出。Y 选雪人，J 开关造型面板，点「完成造型 · 返回瞄准」继续环视，左键或 R 放置。转晴后雪人随积雪融化。</dd>
+    <dt>篮球 (NBA 2K)</dt><dd>全校 16 片篮球场随机刷新篮球。靠近按 E 拾取进入 NBA 2K 街头篮球模式：左键/E 长按跳投（绿区必进空心，轻点假动作，S+投篮=后撤步后仰跳投）；进入禁区 6m 内按 Shift+左键/E 发动战斧滑翔暴扣，A/D+左键/E 欧洲步上篮，直接按左键/E 三步飞身上篮；运球组合技 C=体前大变向、W+C=360°转身过人、S+C=背后运球回拉（触发第一步加速）；右键/Q 传球，R 放球退出。无球按住右键贴身防守，空格起跳摘篮板。</dd>
     <dt>W A S D</dt><dd>前进、左移、后退、右移</dd>
     <dt>Shift</dt><dd>无限全速冲刺（无能量条限制；飞行中大幅加速）</dd>
     <dt>Alt / CapsLock</dt><dd>切换沉稳漫步与常态慢跑</dd>
     <dt>C / Ctrl</dt><dd>切换下蹲潜行（飞行中按住下降）</dd>
     <dt>空格 (Space)</dt><dd>跳跃 / 翻越障碍与高台攀爬（飞行中按住上升，滑板中豚跳 Ollie）</dd>
-    <dt>1 / 2 / 3 / V</dt><dd>精准切换三个人称视角（1 第一人称 · 2 第二人称正面 · 3 第三人称追尾 · V 循环，全视角严格防穿墙；滚轮调节距离）</dd>
-    <dt>F / Q E</dt><dd>单人飞行开关（仅由 F 触发，严格遵守全校模型碰撞不穿模；Space/E 上升、Q/C 下降，再按 F 安全降落）</dd>
-    <dt>P / K</dt><dd>进入拍照模式（自由构图、6 款滤镜、焦距倾斜暗角、贵高水印与快门留念）/ 打开校园相册（浏览、写配文、收藏、下载与管理照片）</dd>
+    <dt>1 / 2 / 3 / V</dt><dd>第一人称、第二人称正面、第三人称追尾。V 循环切换，滚轮调节跟拍距离。三种视角都支持飞行碰撞开关。</dd>
+    <dt>F / Q E</dt><dd>按 F 起飞，默认开启碰撞。空格或 E 上升，Q 或 C 下降，Shift 加速。再按 F 恢复碰撞并安全降落。</dd>
+    <dt>L</dt><dd>单人飞行中按 L 或点击底栏开关。关闭后角色与镜头可穿墙、穿过楼板和地面。若在地下或实体内重新开启，会自动上移到最近的安全位置。</dd>
+    <dt>P / K</dt><dd>P 进入拍照，人物留在原地。WASD 移镜，Q 降 E 升，Shift 加速，滚轮变焦。自由相机可穿过实体，不限距离。可选滤镜、倾斜、暗角和贵高水印。空格拍照，Esc 恢复原视角。K 打开相册，可写配文、收藏和下载照片。</dd>
+    <dt>拍照时按 M</dt><dd>添加运镜路径点。预览和录制都沿设定曲线移动，允许穿过建筑和地面。</dd>
     <dt>Tab</dt><dd>按住打开功能轮盘，移动选择，松开执行。</dd>
     <dt>Z</dt><dd>放大或缩回左下角战术雷达小地图</dd>
     <dt>B</dt><dd>召唤 / 收起街头滑板（W/S 加速刹车、A/D 压弯、Shift 极速冲刺、C/Ctrl 甩尾漂移、E/Q 抬头 Manual、空格 豚跳 Ollie + 空中转体）</dd>
-    <dt>U</dt><dd>打开 3D 衣橱，切换五套校园穿搭或小奶蛙。小奶蛙停下后，按 I 挥手、O 伸懒腰打哈欠、逗号坐下晃腿、句号转圈撒娇</dd>
+    <dt>U</dt><dd>打开 3D 衣橱，可选高马尾女生、半框眼镜男生、五套校园穿搭或小奶蛙。小奶蛙停下后，按 I 挥手、O 伸懒腰打哈欠、逗号坐下晃腿、句号转圈撒娇</dd>
     <dt>M</dt><dd>打开校园大地图传送</dd>
     <dt>H / G / ? / [ ]</dt><dd>快速隐藏界面 / 全屏 / 操作说明 / 校样机位</dd>
   </dl>
@@ -463,3 +479,4 @@ if (location.protocol==='file:') {
 </script>
 </body>
 </html>
+

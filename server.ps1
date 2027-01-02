@@ -34,7 +34,7 @@ public class GuigaoStaticServer : IDisposable {
     public GuigaoStaticServer(string root) {
         _root = Path.GetFullPath(root);
         _allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
-            "/", "/index.html", "/模型/campus.glb", "/模型/campus.json", "/模型/dorm_sd202.glb"
+            "/", "/index.html", "/模型/campus.glb", "/模型/campus.json", "/模型/dorm_sd202.glb", "/模型/dorm-w31.glb"
         };
         foreach (var folder in new[] { "app", "vendor" }) {
             string dir = Path.Combine(_root, folder);

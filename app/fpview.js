@@ -75,6 +75,7 @@ const ribGeo=contours([[0,.023,.017],[0,.038,.031],[.07,.043,.035],[.17,.042,.03
   [.81,.046,.039],[.9,.049,.04],[1,.048,.04],[1,.032,.025]],.025);
 const accentGeo=contours([[0,.046,.039],[.17,.047,.04],[.9,.047,.04],[1,.046,.039]],.025);
 const forward=new V(0,0,-1);
+const schoolPolo=id=>id==='girl_1'||id==='man_1';
 function arm(parent,side,sleeve,trim) {
   const mirror=group(parent);mirror.scale.x=side;
   const palm=group(mirror),fingers=[];
@@ -159,8 +160,9 @@ function arm(parent,side,sleeve,trim) {
     path.subVectors(elbow,wrist);
     const len=path.length(),daily=outfit==='daily';
     path.normalize();
-    const edge=Math.min(len*.72,outfit==='summer'?.112:daily?.078:.038);
-    const hem=Math.min((len-edge)*.46,outfit==='summer'?.019:.043);
+    const shortSleeve=outfit==='summer'||schoolPolo(outfit);
+    const edge=Math.min(len*.72,shortSleeve?.112:daily?.078:.038);
+    const hem=Math.min((len-edge)*.46,shortSleeve?.019:.043);
     forearm.quaternion.setFromUnitVectors(forward,path);
     dress(forearm,0,edge+.007);dress(cuff,edge,hem);
     dress(stripe,edge+hem*.54,hem*.17);dress(coat,edge+hem,len-edge-hem);
@@ -254,6 +256,13 @@ export function createFPView({scene,camera,player:p,avatar,ground},snow,fw) {
   }
 
   const ball=mesh(hands,snowGeo,cloth(0xeaf6ff),0,0,0);
+  const bballC=document.createElement('canvas');bballC.width=256;bballC.height=128;
+  const bctx=bballC.getContext('2d');bctx.fillStyle='#d45a1e';bctx.fillRect(0,0,256,128);
+  bctx.strokeStyle='#191513';bctx.lineWidth=4;bctx.beginPath();bctx.moveTo(0,64);bctx.lineTo(256,64);
+  bctx.moveTo(64,0);bctx.lineTo(64,128);bctx.moveTo(192,0);bctx.lineTo(192,128);bctx.stroke();
+  const bballTex=new T.CanvasTexture(bballC);bballTex.colorSpace=T.SRGBColorSpace;
+  const fpBall=mesh(hands,new T.SphereGeometry(.112,24,18),new T.MeshStandardMaterial({map:bballTex,roughness:.62,metalness:.04}),0,0,0);
+  fpBall.name='第一人称篮球';fpBall.visible=false;
   const zip=lighter(hands),flash=group(hands);
   ball.name='掌中雪球';flash.name='枪口火光';
   for(const [c,r,h] of [[0xff8b24,.034,.146],[0xfff9bc,.028,.083]]) {
@@ -349,8 +358,9 @@ export function createFPView({scene,camera,player:p,avatar,ground},snow,fw) {
     time+=dt;
     const outfit=avatar.currentOutfit;
     const summer=outfit==='summer',daily=outfit==='daily';
-    sleeve.color.set(summer?0xf1542d:daily?0x86badd:0x2c64b2);
-    trim.color.set(summer?0xe63f24:daily?0xadd9ee:0x193f7a);
+    const polo=schoolPolo(outfit);
+    sleeve.color.set(polo?0xb3d2f6:summer?0xf1542d:daily?0x86badd:0x2c64b2);
+    trim.color.set(polo?0x101e39:summer?0xe63f24:daily?0xadd9ee:0x193f7a);
     sleeve.emissive.copy(sleeve.color);trim.emissive.copy(trim.color);
     const speed=Math.hypot(p.vx,p.vz),phase=p.stride*(p.sprinting?2.47:4.18);
     gait=T.MathUtils.damp(gait,p.grounded && !p.skating?smoothstep(speed,.05,1.8):0,16,dt);
@@ -391,7 +401,7 @@ export function createFPView({scene,camera,player:p,avatar,ground},snow,fw) {
     lq.setFromEuler(rot.set(.2+push*.22,.32,-1.22+push*.68,'YXZ'));
     rq.copy(lq);
     let lc=.53+gait*.36-push*.37,rc=lc,grip=0,strike=0,scale=1;
-    ball.visible=flash.visible=zip.body.visible=false;
+    ball.visible=fpBall.visible=flash.visible=zip.body.visible=false;
     zip.light.intensity=0;
     if(act) {
       const t=act.elapsed;
@@ -461,10 +471,60 @@ export function createFPView({scene,camera,player:p,avatar,ground},snow,fw) {
       lq.setFromEuler(rot.set(.38+.17*pack,.35-.22*pack,-1.52-.32*pack+1.3*(pull+toss),'YXZ'));
       rq.setFromEuler(rot.set(.37+.17*pack+.51*pull+.42*toss,.34-.21*pack,-2.51+.67*pack+2.29*toss,'YXZ'));
       lc=.38+.094*squeeze-.31*(pull+toss);rc=.36+.095*squeeze+.15*pull-.39*toss;
+    } else if(active && p.bball) {
+      const bb=p.bball;
+      if(bb.charging || bb.pump) {
+        const u=bb.pump?.75:clamp(bb.chargeVal*1.2,.2,1);
+        fpBall.visible=true;
+        fpBall.position.set(0,-.12+u*.26,-.44-.04*u);
+        fpBall.rotation.x-=dt*2.4;
+        L.set(-.135,fpBall.position.y-.02,fpBall.position.z+.02);
+        R.set(.135,fpBall.position.y-.04,fpBall.position.z+.04);
+        lq.setFromEuler(rot.set(.52+.35*u,.24,-1.35,'YXZ'));
+        rq.setFromEuler(rot.set(.64+.42*u,-.24,1.35,'YXZ'));
+        lc=.32;rc=.32;
+      } else if(bb.followThrough) {
+        L.set(-.16,.08,-.56);R.set(.14,.14,-.62);
+        lq.setFromEuler(rot.set(.45,.15,-1.1,'YXZ'));
+        rq.setFromEuler(rot.set(-.25,-.1,1.4,'YXZ'));
+        lc=.15;rc=.18;
+      } else if(bb.holding) {
+        const w=((bb.dribbleU||0)%1+1)%1;
+        const drop=w<=.24||w>=.76?0:w<.5?Math.pow((w-.24)/.26,2):Math.pow(1-(w-.5)/.26,2);
+        const side=bb.handSide||1;
+        fpBall.visible=true;
+        fpBall.position.set(side*.22,-.22-drop*.30,-.52);
+        fpBall.rotation.x+=dt*5.5;
+        const handY=fpBall.position.y+.112+drop*.04;
+        if(side>0) {
+          R.set(.22,handY,-.48);
+          L.set(-.25,-.24,-.46);
+        } else {
+          L.set(-.22,handY,-.48);
+          R.set(.25,-.24,-.46);
+        }
+        lq.setFromEuler(rot.set(.15,.22,-1.1,'YXZ'));
+        rq.setFromEuler(rot.set(.15,-.22,1.1,'YXZ'));
+        lc=.34;rc=.34;
+      } else if(bb.defending) {
+        L.set(-.34,-.08,-.46);R.set(.34,-.08,-.46);
+        lq.setFromEuler(rot.set(.5,.32,-1.25,'YXZ'));
+        rq.setFromEuler(rot.set(.5,-.32,1.25,'YXZ'));
+        lc=.22;rc=.22;
+      } else if(bb.block) {
+        L.set(-.22,.22,-.45);R.set(.22,.24,-.45);
+        lq.setFromEuler(rot.set(.85,.15,-1.35,'YXZ'));
+        rq.setFromEuler(rot.set(.85,-.15,1.35,'YXZ'));
+        lc=.12;rc=.12;
+      } else if(bb.steal) {
+        R.set(.08,-.06,-.66);L.set(-.26,-.18,-.42);
+        rq.setFromEuler(rot.set(.4,-.2,1.1,'YXZ'));
+        lc=.3;rc=.42;
+      }
     }
     // 自由手在贴墙时收回，握持道具与掌中雪球沿用各自的碰撞锚点。
     for(const v of [L,R]) {
-      if(act || active && (fw.current==='gatling' || v===R && (fw.current==='sparkler' || snow.current==='snowball'))) continue;
+      if(act || active && (p.bball || fw.current==='gatling' || v===R && (fw.current==='sparkler' || snow.current==='snowball'))) continue;
       const d=v.length()+.122,gap=clearance(v,d);
       if(gap<d) v.multiplyScalar(Math.max(.38,(gap-.115)/v.length()));
     }
